@@ -250,6 +250,8 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
     status: {}, error: '', log: [],
     seq: 0, rx: new Uint8Array(0), pending: null, queue: Promise.resolve(),
     lastStAt: 0, stage: '',
+    // 探針各步等待（ms）；測試可縮短。總探測約 30 秒內。
+    probeMs: { who: 6000, cmd: 4000, pollGap: 700, read: 2500 },
   };
 
   // The log is meant to be copied out of the page (iPhone Safari has no
@@ -258,7 +260,8 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
   function redact(s) {
     return String(s)
       .replace(/^(> apib \d+ )[\s\S]*$/, '$1[body 已遮蔽]')
-      .replace(/\b(token|password|passwd|pwd)=[^&\s]*/gi, '$1=***');
+      .replace(/\b(token|password|passwd|pwd)=[^&\s]*/gi, '$1=***')
+      .replace(/"(token|password|passwd|pwd)"\s*:\s*"[^"]*"/gi, '"$1":"***"');
   }
 
   function logLine(s) {
@@ -327,7 +330,29 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
   // Firmware replies are either text lines ("ok who ...", "st ...",
   // "err ...") or a JSON tunnel frame: "j <seq> <status> <len>\n"
   // followed by <len> raw bytes and a "j <seq> end\n" line.
+  function hexOf(bytes) {
+    return [...bytes.slice(0, 96)].map((b) => b.toString(16).padStart(2, '0')).join(' ') +
+      (bytes.length > 96 ? ' …(' + bytes.length + ' bytes)' : '');
+  }
+  function logRaw(tag, bytes) {
+    const text = dec.decode(bytes);
+    if (/(token|password|passwd|pwd)/i.test(text)) {
+      logLine(tag + ' raw [敏感內容已遮蔽] (' + bytes.length + ' bytes)');
+      return text;
+    }
+    logLine(tag + ' raw hex=' + (bytes.length ? hexOf(bytes) : '(empty)') +
+      ' text=' + JSON.stringify(text.slice(0, 160)));
+    return text;
+  }
+
   function feed(bytes) {
+    // api 隧道回應可能含 token（且會被通知切碎、關鍵字遮蔽擋不住），
+    // 整段只記長度；其餘通知一律記原始 hex + 文字。
+    if (link.pending && link.pending.kind === 'api') {
+      logLine('< notify raw [api 隧道內容已遮蔽] (' + bytes.length + ' bytes)');
+    } else {
+      logRaw('< notify', bytes);
+    }
     const merged = new Uint8Array(link.rx.length + bytes.length);
     merged.set(link.rx); merged.set(bytes, link.rx.length);
     link.rx = merged;
@@ -398,7 +423,7 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
     }
     if (line.startsWith('st ')) {
       link.status = { ...link.status, ...parseKV(line.slice(3)) };
-      if (p && (p.kind === 'st' || p.kind === 'cmd')) {
+      if (p && (p.kind === 'st' || p.kind === 'cmd' || p.kind === 'probe')) {
         settle(p, { ok: true, status: link.status, message: line });
       }
       return;
@@ -417,27 +442,40 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
       if (p && p.kind !== 'api') settle(p, { ok: true, status: link.status, message: line });
       return;
     }
+    if (p && p.kind === 'probe') {
+      settle(p, { ok: true, status: link.status, message: line });
+      return;
+    }
     // p ota progress and anything else: log only
   }
 
   // ---- TX ------------------------------------------------------------
-  async function writePacket(bytes) {
-    logLine('> ' + dec.decode(bytes.slice(0, 120)).replace(/\n/g, '\\n'));
+  async function writePacket(bytes, mode) {
     const c = link.cmd;
-    // beacio/舊 polyfill 可能只有 writeValue；有 withResponse 優先用它，
-    // 若實作丟 NotSupportedError 再退回 writeValue，不要讓錯誤被 who 逾時遮蔽。
-    if (typeof c.writeValueWithResponse === 'function') {
-      try { await c.writeValueWithResponse(bytes); return; }
-      catch (e) {
-        if (e && e.name === 'NotSupportedError' && typeof c.writeValue === 'function') {
-          logLine('writeValueWithResponse unsupported, fallback writeValue');
-          await c.writeValue(bytes); return;
+    const label = dec.decode(bytes.slice(0, 120)).replace(/\n/g, '\\n');
+    // mode: 'without' 探針用 writeValueWithoutResponse；其餘優先
+    // writeValueWithResponse（beacio/舊 polyfill 可能只有 writeValue，
+    // NotSupportedError 時退回）。實際使用的方法一律入 log。
+    const order = mode === 'without'
+      ? ['writeValueWithoutResponse', 'writeValue', 'writeValueWithResponse']
+      : ['writeValueWithResponse', 'writeValue'];
+    let lastErr = null;
+    for (const name of order) {
+      if (typeof c[name] !== 'function') continue;
+      try {
+        logLine('> ' + label + ' [' + name + ']');
+        await c[name](bytes);
+        return name;
+      } catch (e) {
+        lastErr = e;
+        if (e && e.name === 'NotSupportedError') {
+          logLine(name + ' unsupported, trying next write method');
+          continue;
         }
         throw e;
       }
     }
-    if (typeof c.writeValue === 'function') { await c.writeValue(bytes); return; }
-    throw new Error('cmd characteristic 沒有可用的寫入方法');
+    throw lastErr || new Error('cmd characteristic 沒有可用的寫入方法');
   }
 
   function enqueue(fn) {
@@ -460,11 +498,11 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
     return p;
   }
 
-  async function sendLine(line, kind, timeoutMs = 10000) {
+  async function sendLine(line, kind, timeoutMs = 10000, writeMode) {
     if (!link.connected || !link.cmd) return { ok: false, error: '尚未連線 P4' };
     return enqueue(async () => {
       const p = waitReply(kind, 0, timeoutMs);
-      try { await writePacket(enc.encode(line + '\n')); }
+      try { await writePacket(enc.encode(line + '\n'), writeMode); }
       catch (e) {
         logLine('write failed (' + kind + '): ' + errText(e));
         settle(p, e, true);
@@ -502,6 +540,146 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
       }
       return p.promise;
     });
+  }
+
+
+  // ---- 連線探針 ------------------------------------------------------
+  // who 無回應時依序區分：A 通知沒進來（輪詢 readValue / 查 CCCD）、
+  // B writeWithResponse 沒送達（改 withoutResponse）、C 需其他指令
+  // （ping/st）、D 只回應已綁定 central（A/B/C 皆無回應時成立）。
+  // 任一步收到 ok who 即接續正常連線（apiReady 判定不變）。
+  function whoReady() {
+    return (link.apiReady && link.status && link.status.api === 1)
+      ? { ...link.status } : null;
+  }
+
+  async function probeReadPoll(tag, seen) {
+    if (!link.resp || typeof link.resp.readValue !== 'function') {
+      logLine('[probe] A readValue 不可用（resp 無 readValue）');
+      return null;
+    }
+    for (let i = 1; i <= 3; i++) {
+      try {
+        const v = await withTimeout(link.resp.readValue(), link.probeMs.read, 'readValue');
+        const bytes = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+        const text = logRaw('[probe] A readValue#' + i, bytes);
+        const key = hexOf(bytes);
+        if (bytes.length && !seen.has(key)) {
+          seen.add(key);
+          // 讀到的內容餵回組裝器：若是 ok who 會設定 apiReady。
+          feed(text.endsWith('\n') ? bytes : enc.encode(text + '\n'));
+          const ready = whoReady();
+          if (ready) {
+            logLine('[probe] A 成立：通知沒進來，但 readValue 讀到回應');
+            return ready;
+          }
+          if (text.trim()) logLine('[probe] A readValue 有資料但非 ok who：' + text.trim().slice(0, 80));
+        }
+      } catch (e) {
+        logLine('[probe] A readValue#' + i + ' failed: ' + errText(e));
+      }
+      if (i < 3) await sleep(link.probeMs.pollGap);
+      if (!link.connected) break;
+    }
+    logLine('[probe] A ' + tag + ' readValue 輪詢無 ok who');
+    return null;
+  }
+
+  async function probeCccd() {
+    if (!link.resp || typeof link.resp.getDescriptor !== 'function') {
+      logLine('[probe] A CCCD 不可用（resp 無 getDescriptor）');
+      return;
+    }
+    try {
+      const d = await withTimeout(
+        link.resp.getDescriptor('client_characteristic_configuration'),
+        link.probeMs.read, 'getDescriptor CCCD');
+      const v = await withTimeout(d.readValue(), link.probeMs.read, 'CCCD readValue');
+      const bytes = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+      logRaw('[probe] A CCCD value', bytes);
+      if (bytes.length >= 1 && (bytes[0] & 1) === 0 && typeof d.writeValue === 'function') {
+        logLine('[probe] A CCCD notify bit 未啟用，嘗試寫入 01 00');
+        await withTimeout(d.writeValue(new Uint8Array([1, 0])), link.probeMs.read, 'CCCD writeValue');
+        logLine('[probe] A CCCD 已寫入 notify enable');
+      }
+    } catch (e) {
+      logLine('[probe] A CCCD 檢查失敗: ' + errText(e));
+    }
+  }
+
+  async function whoWithProbe() {
+    const seen = new Set();
+    const summary = { A: '未測', B: '未測', C: '未測' };
+    // 1) 正常路徑：who + writeValueWithResponse
+    try {
+      const who = await sendLine('who', 'who', link.probeMs.who);
+      logLine('[probe] 正常路徑 who 有回應，無需探針');
+      return who;
+    } catch (e) {
+      if (!link.connected) throw e;
+      // 寫入本身丟錯（非逾時）直接上報，不被探針拖延遮蔽。
+      if (!/逾時/.test(e.message || '')) throw e;
+      logLine('[stage] who failed attempt=1 (withResponse): ' + errText(e));
+    }
+    let ready = whoReady();
+    if (ready) return ready;
+    // 2) A：通知可能沒進來，輪詢 readValue + 查 CCCD
+    logLine('[probe] A 開始：輪詢 resp.readValue 並檢查 CCCD');
+    ready = await probeReadPoll('who#1 後', seen);
+    if (ready) { summary.A = '成立（readValue 有回應）'; return ready; }
+    await probeCccd();
+    summary.A = 'readValue/CCCD 無 ok who';
+    if (!link.connected) throw new Error('探針期間已中斷連線');
+    // 3) B：改 writeValueWithoutResponse 送 who
+    logLine('[probe] B 開始：who 改用 writeValueWithoutResponse');
+    try {
+      const who = await sendLine('who', 'who', link.probeMs.who, 'without');
+      logLine('[probe] B 成立：withoutResponse 送 who 有回應');
+      return who;
+    } catch (e) {
+      if (!link.connected) throw e;
+      if (!/逾時/.test(e.message || '')) throw e;
+      logLine('[stage] who failed attempt=2 (withoutResponse): ' + errText(e));
+      summary.B = 'withoutResponse 亦無回應';
+    }
+    ready = whoReady() || await probeReadPoll('who#2 後', seen);
+    if (ready) return ready;
+    if (!link.connected) throw new Error('探針期間已中斷連線');
+    // 4) C：依序 ping、st
+    let anyReply = '';
+    for (const cmdLine of ['ping', 'st']) {
+      logLine('[probe] C 開始：送 ' + cmdLine);
+      try {
+        const r = await sendLine(cmdLine, 'probe', link.probeMs.cmd);
+        anyReply = cmdLine + ' → ' + ((r && r.message) || 'ok');
+        logLine('[probe] C ' + cmdLine + ' 有回應：' + anyReply);
+        break;
+      } catch (e) {
+        if (!link.connected) throw e;
+        logLine('[probe] C ' + cmdLine + ' 無回應: ' + errText(e));
+        ready = whoReady();
+        if (ready) return ready;
+      }
+    }
+    summary.C = anyReply || 'ping/st 皆無回應';
+    ready = whoReady() || await probeReadPoll('ping/st 後', seen);
+    if (ready) return ready;
+    if (anyReply) {
+      // 板子有回應但 who 沒通：再補一次 who 接續正常流程。
+      logLine('[probe] C 板子有回應，補送 who 一次');
+      try {
+        const who = await sendLine('who', 'who', link.probeMs.who);
+        logLine('[probe] C 補送 who 成功');
+        return who;
+      } catch (e) {
+        logLine('[probe] C 補送 who 仍無回應: ' + errText(e));
+        ready = whoReady();
+        if (ready) return ready;
+      }
+    }
+    logLine('[probe] summary A=' + summary.A + '；B=' + summary.B + '；C=' + summary.C +
+      '；D=若 A/B/C 皆無回應，疑似板子只回應已綁定（加密）central');
+    throw new Error('藍牙請求逾時（who 探針 A/B/C 皆無回應，疑似需已綁定連線）');
   }
 
   // ---- Connection ----------------------------------------------------
@@ -626,22 +804,9 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
       stageOk('startNotifications');
 
       link.connected = true;
-      // who：原廠 App 有配對重試；若第一次無回應（可能在等系統配對/綁定），
-      // 隔一秒再送一次。兩次都無回應才判定失敗並清理連線。
+      // who + 連線探針：正常路徑先行，無回應才自動探測 A/B/C/D。
       stage('who');
-      let who = null, whoErr = null;
-      for (let attempt = 1; attempt <= 2; attempt++) {
-        try {
-          who = await sendLine('who', 'who', 12000);
-          break;
-        } catch (e) {
-          whoErr = e;
-          logLine('[stage] who failed attempt=' + attempt + ': ' + errText(e));
-          if (!link.connected) break;
-          if (attempt < 2) await sleep(1000);
-        }
-      }
-      if (!who) throw whoErr || new Error('who 無回應');
+      const who = await whoWithProbe();
       if (who.api !== 1) {
         link.apiReady = false;
         const msg = '韌體不支援控制通道（who api=' + who.api + '），請更新韌體';
