@@ -207,6 +207,7 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
 @keyframes sp{to{transform:rotate(360deg)}}
 
 @media (prefers-reduced-motion:reduce){.tabpage,.sheet{animation:none}html{scroll-behavior:auto}}
+.refreshrow{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 4px 0}
 
 </style>
 </head>
@@ -250,6 +251,10 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
     status: {}, error: '', log: [],
     seq: 0, rx: new Uint8Array(0), pending: null, queue: Promise.resolve(),
     lastStAt: 0, stage: '',
+    // 實機證實韌體回應行可能不帶 \n（或 \n 延遲到下一個通知），
+    // 組裝器不能只靠換行切行：部分行 idle 一段時間就 flush 解析。
+    rxIdleMs: 400, rxTimer: null, rxIdleTries: 0,
+    lastWhoLine: '', lastWhoAt: 0,
     // 探針各步等待（ms）；測試可縮短。總探測約 30 秒內。
     probeMs: { who: 6000, cmd: 4000, pollGap: 700, read: 2500 },
   };
@@ -345,6 +350,57 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
     return text;
   }
 
+  // 無換行時判斷累積內容是否已是完整回應行（避免把被通知切一半的
+  // 行提早 flush 造成解析污染；不完整就再等幾輪 idle）。
+  function looksCompleteLine(text) {
+    const t = text.trim();
+    if (!t) return false;
+    if (t.startsWith('ok who')) return /\bapi=\d+\b/.test(t) && /\bota=[01]$/.test(t);
+    if (t.startsWith('st ') || t.startsWith('ok set')) {
+      const toks = t.split(/\s+/).slice(t.startsWith('st ') ? 1 : 2);
+      return toks.length > 0 && toks.every((tok) => /^[\w-]+=\S+$/.test(tok));
+    }
+    if (/^err( \S+)?$/.test(t)) return true;
+    if (/^j \d+ (end|\d+ \d+)$/.test(t)) return true;
+    if (/^ok( \S+)?$/.test(t)) return true;
+    return false;
+  }
+
+  function scheduleRxIdle() {
+    clearTimeout(link.rxTimer);
+    link.rxTimer = null;
+    if (!link.rx.length) return;
+    // api 隧道 JSON 本體依 j 框架長度組裝，不做 idle flush。
+    if (link.pending && link.pending.jsonRemaining > 0) return;
+    link.rxTimer = setTimeout(flushRxIdle, link.rxIdleMs);
+  }
+
+  function flushRxIdle() {
+    link.rxTimer = null;
+    if (!link.rx.length) return;
+    if (link.pending && link.pending.jsonRemaining > 0) return;
+    const text = dec.decode(link.rx).replace(/\r$/, '');
+    if (!looksCompleteLine(text) && link.rxIdleTries < 5) {
+      // 可能只是通知切一半：再等幾輪，仍不完整才當一行送出，
+      // 避免未知格式回應永遠卡在緩衝區。
+      link.rxIdleTries++;
+      link.rxTimer = setTimeout(flushRxIdle, link.rxIdleMs);
+      return;
+    }
+    link.rx = new Uint8Array(0);
+    link.rxIdleTries = 0;
+    logLine('[rx] idle flush（無換行）: ' + text.trim().slice(0, 120));
+    handleLine(text);
+    scheduleRxIdle();
+  }
+
+  function clearRx() {
+    clearTimeout(link.rxTimer);
+    link.rxTimer = null;
+    link.rx = new Uint8Array(0);
+    link.rxIdleTries = 0;
+  }
+
   function feed(bytes) {
     // api 隧道回應可能含 token（且會被通知切碎、關鍵字遮蔽擋不住），
     // 整段只記長度；其餘通知一律記原始 hex + 文字。
@@ -353,6 +409,7 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
     } else {
       logRaw('< notify', bytes);
     }
+    link.rxIdleTries = 0;
     const merged = new Uint8Array(link.rx.length + bytes.length);
     merged.set(link.rx); merged.set(bytes, link.rx.length);
     link.rx = merged;
@@ -361,7 +418,7 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
       if (p && p.jsonRemaining != null) {
         if (p.jsonRemaining > 0) {
           const take = Math.min(p.jsonRemaining, link.rx.length);
-          if (take === 0) return;
+          if (take === 0) break;
           p.jsonChunks.push(link.rx.slice(0, take));
           link.rx = link.rx.slice(take);
           p.jsonRemaining -= take;
@@ -370,11 +427,12 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
         // fall through to read the trailing "j <seq> end" line
       }
       const nl = link.rx.indexOf(10);
-      if (nl < 0) return;
+      if (nl < 0) break;
       const line = dec.decode(link.rx.slice(0, nl)).replace(/\r$/, '');
       link.rx = link.rx.slice(nl + 1);
       handleLine(line);
     }
+    scheduleRxIdle();
   }
 
   function settle(p, value, isError) {
@@ -383,8 +441,44 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
     if (isError) p.reject(value); else p.resolve(value);
   }
 
+  // 無換行時重複回應會黏成一行（實機 log：ok who…ota=0ok who…ota=0），
+  // 在黏連點（標記前不是空白）切開逐行處理，避免解析污染。
+  function splitGluedLines(line) {
+    const parts = [];
+    const re = /(ok who |st |err |j \d+ )/g;
+    let start = 0, m;
+    while ((m = re.exec(line)) !== null) {
+      // 只在前段本身已是完整回應行時才切，避免誤切含 st/err 的字串。
+      if (m.index > start && line[m.index - 1] !== ' ' &&
+          looksCompleteLine(line.slice(start, m.index))) {
+        parts.push(line.slice(start, m.index));
+        start = m.index;
+      }
+    }
+    parts.push(line.slice(start));
+    return parts.filter((s) => s.trim());
+  }
+
   function handleLine(line) {
+    const trimmed = String(line || '').trim();
+    if (!trimmed) return;
+    for (const part of splitGluedLines(trimmed)) handleSingleLine(part.trim());
+  }
+
+  function handleSingleLine(line) {
     if (!line) return;
+    // 重複的 ok who（探針 readValue + 延遲 notify 各一份）安全忽略；
+    // 但正在等 who 時不去重，確保重連握手能完成。
+    if (line.startsWith('ok who') && line === link.lastWhoLine &&
+        Date.now() - link.lastWhoAt < 15000 &&
+        !(link.pending && link.pending.kind === 'who')) {
+      logLine('< (重複 ok who 已忽略)');
+      return;
+    }
+    if (line.startsWith('ok who')) {
+      link.lastWhoLine = line;
+      link.lastWhoAt = Date.now();
+    }
     logLine('< ' + line.slice(0, 160));
     const p = link.pending;
     if (line.startsWith('j ')) {
@@ -728,6 +822,7 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
         const was = link.connected || link.connecting;
         link.connected = false; link.apiReady = false; link.connecting = false;
         link.server = null; link.cmd = null; link.resp = null; link.ota = null;
+        clearRx();
         if (was) link.error = '已中斷連線';
         logLine('gattserverdisconnected');
         if (link.pending) settle(link.pending, { ok: false, error: '已中斷連線' });
@@ -746,6 +841,7 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
     } catch (e) { logLine('cleanup disconnect error: ' + errText(e)); }
     link.server = null; link.cmd = null; link.resp = null; link.ota = null;
     link.connected = false; link.apiReady = false; link.connecting = false;
+    clearRx();
     if (link.pending) settle(link.pending, { ok: false, error: reason });
   }
 
@@ -859,6 +955,7 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
       if (path === '/api/disconnect') {
         try { link.device?.gatt?.disconnect(); } catch {}
         link.connected = false; link.apiReady = false;
+        clearRx();
         return { ok: true };
       }
       if (path === '/api/cmd') {
@@ -903,6 +1000,7 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
   })();
   window.__p4BleLink = link; // debug / tests
   window.__p4BleDiag = diagText;
+  window.__p4BleLog = logLine; // UI 寫入診斷紀錄（snapshot keys 等）
   if (typeof window.addEventListener === 'function') {
     window.addEventListener('error', (e) => {
       logLine('window error: ' + (e.message || e.type || 'unknown'));
@@ -992,8 +1090,12 @@ function extractValue(control, store) {
 
 function formatDisplay(control, store) {
   let v = getPath(store, control.source);
-  if (control.format) return control.format(v, store);
-  if (v === undefined || v === null || v === '') return '—';
+  if (control.format) {
+    const out = control.format(v, store);
+    return out == null || out === '' || String(out).includes('NaN') ? '—' : out;
+  }
+  if (v === undefined || v === null || v === '' ||
+      (typeof v === 'number' && !Number.isFinite(v)) || v === 'NaN') return '—';
   if (typeof v === 'boolean') return v ? '是' : '否';
   return String(v) + (control.unit ? ' ' + control.unit : '');
 }
@@ -1003,30 +1105,70 @@ const SEC_OPTIONS = [0, 1, 2, 3, 5, 8, 10, 15, 20, 30, 45, 60].map((s) => ({
 }));
 const AMB_COLORS = ['暖白', '藍', '紫', '洋紅', '紅', '橙', '薄荷綠'];
 
+// st 回應的 up 帶單位後綴（如 up=485s），原廠 fmtUptime 先剝非數字尾巴。
+function parseSeconds(v) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  const m = String(v == null ? '' : v).trim().match(/^(\d+(?:\.\d+)?)/);
+  return m ? Number(m[1]) : null;
+}
+function fmtUptime(v) {
+  const sec = parseSeconds(v);
+  if (sec == null) return '—';
+  if (sec < 60) return Math.floor(sec) + ' 秒';
+  if (sec < 3600) return Math.floor(sec / 60) + ' 分';
+  return Math.floor(sec / 3600) + ' 時 ' + Math.floor(sec % 3600 / 60) + ' 分';
+}
+// snapshot 包裝層級韌體版本間可能不同（fast.cantraffic / cantraffic），
+// 兩種都認，避免整排欄位變「—」。
+function canTrafficOf(homeFast) {
+  if (!homeFast || typeof homeFast !== 'object') return null;
+  return (homeFast.fast && homeFast.fast.cantraffic) || homeFast.cantraffic || null;
+}
+function r79Of(homeFast) {
+  if (!homeFast || typeof homeFast !== 'object') return null;
+  return (homeFast.fast && homeFast.fast.r79) || homeFast.r79 || null;
+}
+function r79Field(homeFast, key) {
+  const r = r79Of(homeFast);
+  const v = r ? r[key] : undefined;
+  if (v === undefined || v === null || v === '' ||
+      (typeof v === 'number' && !Number.isFinite(v))) return '—';
+  return typeof v === 'boolean' ? (v ? '是' : '否') : String(v);
+}
+function bootText(lite) {
+  if (!lite || typeof lite !== 'object') return '—';
+  const sys = lite.system || lite.sys || lite;
+  if (!sys || sys.bootCount == null) return '—';
+  return sys.bootCount + ' · ' + (sys.resetReasonName || '—');
+}
+
 // 分頁與區塊。tab: home 總覽 / control 控制 / device 裝置 / fflab 非凡 / maintain 維護
 const SECTIONS = [
   // ---------- 總覽 ----------
   { tab: 'home', id: 'homeStatus', title: '連線與系統', controls: [
     { id: 'fw', type: 'display', label: '韌體版本', source: 'status.fw' },
     { id: 'up', type: 'display', label: '運作時間', source: 'status.up',
-      format: (v) => v == null ? '—' : (v < 3600 ? Math.floor(v / 60) + ' 分' : Math.floor(v / 3600) + ' 時 ' + Math.floor(v % 3600 / 60) + ' 分') },
+      format: (v) => fmtUptime(v) },
     { id: 'heap', type: 'display', label: '可用記憶體', source: 'status.heap',
-      format: (v) => v == null ? '—' : Math.round(Number(v) / 1024) + ' KB' },
-    { id: 'chipTemp', type: 'display', label: '板子晶片溫度', source: 'chipTemp.chipTempC',
-      format: (v) => typeof v === 'number' ? v.toFixed(1) + ' °C' : '—' },
-    { id: 'boot', type: 'display', label: '重新啟動紀錄', source: 'lite.system.bootCount',
-      format: (v, s) => v == null ? '—' : v + ' · ' + ((s.lite && s.lite.system && s.lite.system.resetReasonName) || '—') },
-    { id: 'can1', type: 'display', label: 'CAN 1', source: 'homeFast.fast.cantraffic', format: (v) => canText(v, 1) },
-    { id: 'can2', type: 'display', label: 'CAN 2', source: 'homeFast.fast.cantraffic', format: (v) => canText(v, 2) },
-    { id: 'can3', type: 'display', label: 'CAN 3', source: 'homeFast.fast.cantraffic', format: (v) => canText(v, 3) },
+      format: (v) => Number.isFinite(Number(v)) && v != null && v !== ''
+        ? Math.round(Number(v) / 1024) + ' KB' : '—' },
+    { id: 'chipTemp', type: 'display', label: '板子晶片溫度', source: 'chipTemp',
+      format: (v) => v && v.seen !== false && Number.isFinite(Number(v.chipTempC))
+        ? Number(v.chipTempC).toFixed(1) + ' °C' : '—' },
+    { id: 'boot', type: 'display', label: '重新啟動紀錄', source: 'lite',
+      format: (v) => bootText(v) },
+    { id: 'can1', type: 'display', label: 'CAN 1', source: 'homeFast', format: (v) => canText(canTrafficOf(v), 1) },
+    { id: 'can2', type: 'display', label: 'CAN 2', source: 'homeFast', format: (v) => canText(canTrafficOf(v), 2) },
+    { id: 'can3', type: 'display', label: 'CAN 3', source: 'homeFast', format: (v) => canText(canTrafficOf(v), 3) },
   ] },
   { tab: 'home', id: 'homeInject', title: '注入狀態', controls: [
-    { id: 'r79State', type: 'display', label: '送出狀態', source: 'homeFast.fast.r79.txState' },
-    { id: 'r79Reason', type: 'display', label: '原因', source: 'homeFast.fast.r79.txReason' },
-    { id: 'r79Ok', type: 'display', label: '送出正常', source: 'homeFast.fast.r79.txOk' },
-    { id: 'r79Fail', type: 'display', label: '失敗', source: 'homeFast.fast.r79.txFail' },
-    { id: 'r79Last', type: 'display', label: '上次送出', source: 'homeFast.fast.r79.lastTxAgeMs',
-      format: (v) => v == null ? '—' : (v < 1000 ? Math.round(v) + ' ms' : (v / 1000).toFixed(1) + ' 秒前') },
+    { id: 'r79State', type: 'display', label: '送出狀態', source: 'homeFast', format: (v) => r79Field(v, 'txState') },
+    { id: 'r79Reason', type: 'display', label: '原因', source: 'homeFast', format: (v) => r79Field(v, 'txReason') },
+    { id: 'r79Ok', type: 'display', label: '送出正常', source: 'homeFast', format: (v) => r79Field(v, 'txOk') },
+    { id: 'r79Fail', type: 'display', label: '失敗', source: 'homeFast', format: (v) => r79Field(v, 'txFail') },
+    { id: 'r79Last', type: 'display', label: '上次送出', source: 'homeFast',
+      format: (v) => { const r = r79Of(v); const age = r ? Number(r.lastTxAgeMs) : NaN;
+        return Number.isFinite(age) ? (age < 1000 ? Math.round(age) + ' ms' : (age / 1000).toFixed(1) + ' 秒前') : '—'; } },
   ] },
   { tab: 'home', id: 'homeQuick', title: '快捷開關', controls: [
     { id: 'hqTlssc', type: 'toggle', label: 'TL SSC 聯動', hint: '受限車輛 / TL SSC 還原（兩項聯動）',
@@ -1252,11 +1394,12 @@ const SECTIONS = [
 function canText(v, n) {
   if (!v) return '—';
   const name = v['can' + n + 'Name'];
-  const state = v['can' + n + 'State'];
+  const stateRaw = v['can' + n + 'State'];
+  const state = stateRaw == null ? null : Number(stateRaw);
   const ready = !!v['can' + n + 'Ready'];
   const online = v['can' + n + 'TrafficOnline'];
   const seen = v['can' + n + 'TrafficSeen'];
-  const age = v['can' + n + 'TrafficAgeMs'];
+  const age = Number(v['can' + n + 'TrafficAgeMs']);
   let s = state === 2 ? 'BUS OFF' : state === 3 ? '還原中'
     : state === 1 && ready ? '線上' : state === 1 ? 'RUNNING'
     : state === 0 ? '停止' : ready ? '線上' : '—';
@@ -1395,6 +1538,10 @@ window.P4Features = {
   formatDisplay: formatDisplay,
   getPath: getPath,
   truthy: truthy,
+  fmtUptime: fmtUptime,
+  parseSeconds: parseSeconds,
+  canTrafficOf: canTrafficOf,
+  bootText: bootText,
   FF_TRIGGERS: FF_TRIGGERS,
   FF_ACTIONS: FF_ACTIONS,
   FF_PRESETS: FF_PRESETS,
@@ -1439,10 +1586,29 @@ window.P4Features = {
   }
   function validSsid(s) { s = String(s || '').trim(); return s.length >= 1 && s.length <= 32; }
   function validPass(p) { p = String(p || ''); return p.length === 0 || (p.length >= 8 && p.length <= 63); }
+  // 輪詢決策（純函式）：連線中、前景、無進行中輪詢、非操作中才抓。
+  function pollDecision(o) {
+    if (!o || !o.connected || o.busy || o.hidden || o.inFlight) return false;
+    if (o.activeTag && /^(INPUT|SELECT|TEXTAREA)$/.test(o.activeTag) &&
+        o.activeType !== 'checkbox') return false;
+    return true;
+  }
+  // snapshot 欄位鍵名清單（只記 key 不記值，深度 2），供診斷對照。
+  function snapshotKeys(obj, prefix, depth) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return [];
+    const out = [];
+    for (const k of Object.keys(obj)) {
+      const path = prefix ? prefix + '.' + k : k;
+      out.push(path);
+      if ((depth || 0) < 1 && obj[k] && typeof obj[k] === 'object' &&
+          !Array.isArray(obj[k])) out.push(...snapshotKeys(obj[k], path, (depth || 0) + 1));
+    }
+    return out;
+  }
   const DEFAULT_PADS = [['refresh', 'ambient', 'preheat'],
     ['none', 'none', 'none'], ['none', 'none', 'none'], ['none', 'none', 'none']];
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { ffSimplePairs, ffSimpleNext, validSsid, validPass, DEFAULT_PADS };
+    module.exports = { ffSimplePairs, ffSimpleNext, validSsid, validPass, DEFAULT_PADS, pollDecision, snapshotKeys };
   }
   if (typeof document === 'undefined') return;
 
@@ -1500,6 +1666,7 @@ window.P4Features = {
     ruleCool: 5, ruleMaxh: 30,
     rebootText: '', lastRunText: '', rawText: '',
     doorChecks: [false, false, false, false],
+    lastUpdated: 0, pollCount: 0, snapKeySig: {}, apiFailAt: {},
     passwordMode: 'login',
   };
   try {
@@ -1539,7 +1706,28 @@ window.P4Features = {
     if (r && r.ok === false) throw new Error(r.error || '操作失敗');
     return r;
   }
-  async function apiQuiet(path) { try { return await api(path); } catch (e) { return null; } }
+  function diagLog(line) {
+    if (window.__p4BleLog) window.__p4BleLog(line);
+  }
+  function logSnapshotKeys(name, obj) {
+    if (!obj) return;
+    const keys = snapshotKeys(obj).join(',');
+    if (S.snapKeySig[name] === keys) return;
+    S.snapKeySig[name] = keys;
+    diagLog('[snapshot] ' + name + ' keys: ' + (keys || '(空)'));
+  }
+  async function apiQuiet(path) {
+    try { return await api(path); }
+    catch (e) {
+      // 失敗不要靜默吞掉：診斷紀錄留路徑與錯誤（同路徑 30 秒節流）。
+      const now = Date.now();
+      if (!S.apiFailAt[path] || now - S.apiFailAt[path] > 30000) {
+        S.apiFailAt[path] = now;
+        diagLog('[api] ' + path + ' 失敗：' + e.message);
+      }
+      return null;
+    }
+  }
   async function setCmd(values) {
     const line = 'set ' + Object.keys(values).map((k) => k + '=' + values[k]).join(' ');
     const r = await raw('/api/cmd', 'POST', JSON.stringify({ line: line }));
@@ -1681,7 +1869,7 @@ window.P4Features = {
       '</div><h2>' + esc(S.connected ? (S.deviceName || 'P4-CAN') : 'P4-CAN 車控台') + '</h2>' +
       '<p>' + esc(S.message) + '</p><div class="btnrow">' +
       (S.connected
-        ? '<button class="btn primary" id="btnRefresh">更新狀態</button>' +
+        ? '<button class="btn primary" id="btnRefresh">重新整理</button>' +
           '<button class="btn ghost" id="btnDisconnect">中斷連線</button>'
         : '<button class="btn primary" id="btnScan"' + (S.connecting ? ' disabled' : '') + '>' +
           (S.connecting ? '連線中…' : '掃描裝置') + '</button>' +
@@ -1890,6 +2078,13 @@ window.P4Features = {
       // 排列照原廠：分頁內區塊與控制項先後對齊原廠，設計維持自製風格
       if (t.id === 'home') {
         html += heroHtml();
+        html += '<div class="refreshrow"><span class="note" style="margin:0">' +
+          (S.connected
+            ? '每 3 秒自動更新' + (S.lastUpdated
+              ? ' · 最後更新 ' + new Date(S.lastUpdated).toTimeString().slice(0, 8) : '')
+            : '連線後每 3 秒自動更新') +
+          '</span>' + (S.connected
+            ? '<button class="btn plain small" id="btnRefreshHome">重新整理</button>' : '') + '</div>';
         html += statRowsHtml('總覽', [['fw', 'up'], ['can1', 'can2', 'can3'],
           ['heap', 'chipTemp', 'boot']]);
         html += secHtml('homeQuick');
@@ -1936,16 +2131,21 @@ window.P4Features = {
   }
 
   // ---- 讀取狀態 ----
-  async function refreshTab(tab, quiet) {
+  async function refreshTab(tab, quiet, light) {
     if (!S.connected) return;
     const jobs = { home: refreshHome, control: refreshControl, device: refreshDevice,
       fflab: refreshFflab, maintain: refreshMaintain };
-    try { await (jobs[tab] || jobs.home)(); }
-    catch (e) { if (!quiet && e.message !== 'auth-required') toast('讀取失敗：' + e.message); }
+    try {
+      await (jobs[tab] || jobs.home)(light);
+      S.lastUpdated = Date.now();
+    } catch (e) { if (!quiet && e.message !== 'auth-required') toast('讀取失敗：' + e.message); }
     render();
   }
+  // 連線後只抓總覽 + 目前分頁；其他分頁切過去時再抓，
+  // 避免 25 個序列化 BLE 請求塞爆佇列、數值永遠等不到。
   async function refreshAll() {
-    for (const t of ['home', 'control', 'device', 'fflab']) await refreshTab(t, true);
+    await refreshTab('home', true);
+    if (S.tab !== 'home') await refreshTab(S.tab, true);
   }
   async function refreshFeats() {
     const r = await apiQuiet('/api/features/status');
@@ -1963,17 +2163,19 @@ window.P4Features = {
     const r = await apiQuiet('/api/preheat/stats');
     if (r) S.store.preheat = r;
   }
-  async function refreshHome() {
+  async function refreshHome(light) {
     await st().catch(() => {});
+    // 輕量輪詢只抓即時值（CAN/溫度）；設定類每 3 次輪詢（約 9 秒）抓一次。
+    const secondary = !light || S.pollCount % 3 === 0 || !S.store.lite;
     const [fast, lite, chip] = await Promise.all([
       apiQuiet('/api/snapshot?groups=home-fast'),
-      apiQuiet('/api/snapshot?groups=settings-lite'),
+      secondary ? apiQuiet('/api/snapshot?groups=settings-lite') : Promise.resolve(null),
       apiQuiet('/api/system/chip-temp'),
     ]);
-    if (fast) S.store.homeFast = fast;
-    if (lite) S.store.lite = lite;
+    if (fast) { S.store.homeFast = fast; logSnapshotKeys('home-fast', fast); }
+    if (lite) { S.store.lite = lite; logSnapshotKeys('settings-lite', lite); }
     if (chip) S.store.chipTemp = chip;
-    await Promise.all([refreshFeats(), refreshNagBlink(), refreshPreheat()]);
+    if (secondary) await Promise.all([refreshFeats(), refreshNagBlink(), refreshPreheat()]);
   }
   async function refreshControl() {
     const [lights, ff, dms, fsd, door, belt, park] = await Promise.all([
@@ -2007,10 +2209,14 @@ window.P4Features = {
     if (wifiUp) S.store.wifiUplink = wifiUp.uplink || wifiUp;
     if (bt) S.store.bt = bt;
   }
-  async function refreshFflab() {
+  async function refreshFflab(light) {
+    const secondary = !light || S.pollCount % 3 === 0;
     const [lab, rules, peers] = await Promise.all([
-      apiQuiet('/api/fflab'), apiQuiet('/api/ffrules'), apiQuiet('/api/s3xy/stats'),
+      apiQuiet('/api/fflab'),
+      secondary ? apiQuiet('/api/ffrules') : Promise.resolve(null),
+      secondary ? apiQuiet('/api/s3xy/stats') : Promise.resolve(null),
     ]);
+    if (lab) logSnapshotKeys('fflab', lab);
     if (lab) {
       S.store.fflab = lab;
       S.ffCfg = lab.cfg || '';
@@ -2183,6 +2389,7 @@ window.P4Features = {
       S.message = '已連線。';
       await checkAccess();
       await refreshAll();
+      startPolling();
     } catch (e) {
       S.connected = false;
       S.message = '連線失敗：' + e.message +
@@ -2193,6 +2400,7 @@ window.P4Features = {
     }
   }
   async function disconnect() {
+    stopPolling();
     await raw('/api/disconnect', 'POST').catch(() => {});
     S.connected = false;
     S.message = '已中斷連線。';
@@ -2338,7 +2546,13 @@ window.P4Features = {
     on('#btnScan', () => scanAndConnect(false));
     on('#btnScanAll', () => scanAndConnect(true));
     on('#btnDisconnect', disconnect);
-    on('#btnRefresh', async () => { await st().catch(() => {}); await refreshTab(S.tab); toast('已更新'); });
+    const manualRefresh = async () => {
+      await st().catch(() => {});
+      await refreshTab(S.tab);
+      toast('已更新');
+    };
+    on('#btnRefresh', manualRefresh);
+    on('#btnRefreshHome', manualRefresh);
 
     document.querySelectorAll('[data-seat-side]').forEach((b) =>
       b.addEventListener('click', () => { S.seatSide = b.dataset.seatSide; render(); }));
@@ -2634,6 +2848,40 @@ window.P4Features = {
     });
   }
 
+  // ---- 自動刷新（3 秒輪詢）----
+  let pollTimer = 0, pollInFlight = false;
+  async function pollOnce() {
+    const ae = document.activeElement;
+    if (!pollDecision({ connected: S.connected, busy: S.busy,
+      hidden: document.hidden, inFlight: pollInFlight,
+      activeTag: ae && ae.tagName, activeType: ae && ae.type })) return;
+    pollInFlight = true;
+    S.pollCount++;
+    try {
+      const r = await raw('/api/state').catch(() => null);
+      if (r && r.state) {
+        if (!r.state.connected) {
+          S.connected = false;
+          stopPolling();
+          S.message = '連線已中斷。確認車子已喚醒、板子有電，且原廠 App 已關閉。';
+          render();
+          return;
+        }
+        if (r.state.status) S.store.status = r.state.status;
+      }
+      // 維護分頁不自動輪詢（紀錄類手動讀），其餘分頁輕量更新即時值。
+      if (S.tab !== 'maintain') await refreshTab(S.tab, true, true);
+    } finally { pollInFlight = false; }
+  }
+  function startPolling() {
+    stopPolling();
+    pollTimer = setInterval(pollOnce, 3000);
+  }
+  function stopPolling() {
+    if (pollTimer) clearInterval(pollTimer);
+    pollTimer = 0;
+  }
+
   // ---- 初始化 ----
   function init() {
     const app = $('#app');
@@ -2658,20 +2906,10 @@ window.P4Features = {
         '或改用 BLE Link / Bluefy / Android / 桌面版 Chrome。';
     }
     render();
-    setInterval(async () => {
-      if (!S.connected || S.busy) return;
-      const r = await raw('/api/state').catch(() => null);
-      if (r && r.state) {
-        if (!r.state.connected) {
-          S.connected = false;
-          S.message = '連線已中斷。確認車子已喚醒、板子有電，且原廠 App 已關閉。';
-          render();
-          return;
-        }
-        S.store.status = r.state.status;
-      }
-      refreshTab(S.tab, true);
-    }, 8000);
+    document.addEventListener('visibilitychange', () => {
+      // 切回前景立即抓一次，不等下一個 3 秒週期。
+      if (!document.hidden) pollOnce();
+    });
     if ('serviceWorker' in navigator && location.protocol === 'https:') {
       navigator.serviceWorker.register('sw.js').catch(() => {});
     }
