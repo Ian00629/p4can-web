@@ -1,0 +1,2520 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<title>P4-CAN 車控台</title>
+<style>
+/* P4-CAN 自製介面 — Apple 設計語言：留白、系統字體、毛玻璃、分組列表 */
+:root{
+  color-scheme:light dark;
+  --bottom-pad:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+  --bg:#f5f5f7; --card:#fff; --text:#1d1d1f; --muted:#6e6e73;
+  --sep:rgba(60,60,67,.14); --blue:#0071e3; --green:#34c759;
+  --red:#ff3b30; --orange:#ff9500; --fill:rgba(120,120,128,.12);
+  --tabbar:rgba(249,249,249,.82); --shadow:0 1px 2px rgba(0,0,0,.04);
+}
+@media (prefers-color-scheme:dark){
+  :root{ --bg:#000; --card:#1c1c1e; --text:#f5f5f7; --muted:#98989f;
+    --sep:rgba(84,84,88,.45); --blue:#2997ff; --fill:rgba(120,120,128,.24);
+    --tabbar:rgba(28,28,30,.82); --shadow:none; }
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display",
+  "PingFang TC","Helvetica Neue",sans-serif;
+  font-size:17px;line-height:1.45;-webkit-font-smoothing:antialiased}
+#app{max-width:680px;margin:0 auto;padding:0 20px calc(110px + var(--bottom-pad))}
+header.page{padding:calc(28px + env(safe-area-inset-top)) 0 6px}
+header.page .eyebrow{font-size:13px;font-weight:600;letter-spacing:.04em;
+  color:var(--blue);text-transform:uppercase}
+header.page h1{font-size:34px;line-height:1.12;font-weight:700;letter-spacing:-.02em;margin:2px 0 4px}
+header.page p{margin:0;color:var(--muted);font-size:15px}
+.tabpage{display:none;animation:fade .28s ease}
+.tabpage.active{display:block}
+@keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+h2.group{font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;
+  letter-spacing:.05em;margin:30px 4px 8px}
+.card{background:var(--card);border-radius:18px;box-shadow:var(--shadow);overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;padding:12px 16px;min-height:52px;position:relative}
+.row+.row::before{content:"";position:absolute;left:60px;right:0;top:0;height:.5px;background:var(--sep)}
+.row.noicon+.row::before,.row+.row.noicon::before{left:16px}
+.icon{width:32px;height:32px;border-radius:8px;flex:none;display:grid;place-items:center;color:#fff}
+.icon svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;
+  stroke-linecap:round;stroke-linejoin:round}
+.row .main{flex:1;min-width:0}
+.row .label{font-size:16px}
+.row .hint{font-size:13px;color:var(--muted);margin-top:1px}
+.row .value{color:var(--muted);font-size:16px;text-align:right;max-width:55%;
+  overflow-wrap:anywhere}
+.row button.link{background:none;border:0;color:var(--blue);font:inherit;font-size:16px;
+  padding:4px 0;cursor:pointer;text-align:left}
+.row button.link.danger{color:var(--red)}
+.row button.link:disabled{color:var(--muted);opacity:.55}
+.chev{color:var(--muted);opacity:.6;flex:none}
+/* iOS switch */
+.switch{position:relative;width:51px;height:31px;flex:none}
+.switch input{position:absolute;inset:0;opacity:1;appearance:none;-webkit-appearance:none;background:transparent;border:0;margin:0;cursor:pointer;z-index:2}
+.switch input:focus-visible{outline:2px solid var(--blue);outline-offset:2px;border-radius:999px}
+.switch .track{position:absolute;inset:0;border-radius:999px;background:var(--fill);
+  transition:background .25s}
+.switch .track::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;
+  border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.22);transition:transform .25s}
+.switch input:checked+.track{background:var(--green)}
+.switch input:checked+.track::after{transform:translateX(20px)}
+.switch input:disabled{cursor:default}
+.switch input:disabled+.track{opacity:.45}
+select,input[type=text],input[type=password],input[type=number]{
+  font:inherit;font-size:16px;color:var(--text);background:transparent;border:0;outline:none}
+select{appearance:none;-webkit-appearance:none;color:var(--muted);text-align:right;
+  padding-right:18px;max-width:58%;cursor:pointer;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='14' viewBox='0 0 10 14'%3E%3Cpath d='M2 2l5 5-5 5' fill='none' stroke='%2398989f' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right center}
+select:disabled{opacity:.5}
+input.num{width:90px;text-align:right;color:var(--muted)}
+.slider-row{flex-wrap:wrap}
+.slider-wrap{display:flex;align-items:center;gap:12px;width:100%;padding:2px 0 6px 44px}
+.slider-wrap output{font-size:14px;color:var(--muted);min-width:44px;text-align:right;
+  font-variant-numeric:tabular-nums}
+input[type=range]{flex:1;appearance:none;-webkit-appearance:none;height:4px;border-radius:2px;
+  background:var(--fill);outline:none}
+input[type=range]::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:28px;height:28px;
+  border-radius:50%;background:#fff;box-shadow:0 1px 5px rgba(0,0,0,.28);cursor:pointer}
+input[type=range]::-moz-range-thumb{width:28px;height:28px;border:0;border-radius:50%;
+  background:#fff;box-shadow:0 1px 5px rgba(0,0,0,.28);cursor:pointer}
+input[type=range]:disabled{opacity:.45}
+/* hero 連線卡 */
+.hero{border-radius:24px;padding:26px 22px;color:#fff;margin-top:18px;
+  background:linear-gradient(145deg,#1d1d1f,#3a3a3c 58%,#0a4d8f)}
+@media (prefers-color-scheme:dark){.hero{background:linear-gradient(145deg,#1c1c1e,#2c2c2e 58%,#0a3d73)}}
+.hero .status{display:flex;align-items:center;gap:8px;font-size:14px;opacity:.92}
+.dot{width:9px;height:9px;border-radius:50%;background:#98989f;flex:none}
+.dot.on{background:var(--green);box-shadow:0 0 0 4px rgba(52,199,89,.25)}
+.hero h2{font-size:27px;font-weight:700;letter-spacing:-.01em;margin:8px 0 4px}
+.hero p{margin:0 0 18px;opacity:.85;font-size:15px}
+.btnrow{display:flex;gap:10px;flex-wrap:wrap}
+.btn{border:0;border-radius:999px;padding:11px 22px;font:inherit;font-size:16px;font-weight:600;
+  cursor:pointer;transition:transform .12s,opacity .12s}
+.btn:active{transform:scale(.96)}
+.btn.primary{background:var(--blue);color:#fff}
+.btn.ghost{background:rgba(255,255,255,.16);color:#fff}
+.btn.plain{background:var(--fill);color:var(--blue)}
+.btn.danger{background:var(--fill);color:var(--red)}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.small{padding:8px 16px;font-size:15px}
+/* segmented */
+.segmented{display:flex;background:var(--fill);border-radius:10px;padding:2px;gap:2px}
+.segmented button{flex:1;border:0;background:transparent;color:var(--text);font:inherit;
+  font-size:14px;font-weight:500;padding:7px 10px;border-radius:8px;cursor:pointer}
+.segmented button.active{background:var(--card);box-shadow:0 1px 4px rgba(0,0,0,.16);font-weight:600}
+/* tab bar */
+nav.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:50;
+  background:var(--tabbar);backdrop-filter:blur(22px) saturate(1.7);
+  -webkit-backdrop-filter:blur(22px) saturate(1.7);
+  border-top:.5px solid var(--sep);padding-bottom:var(--bottom-pad)}
+nav.tabbar .inner{max-width:680px;margin:0 auto;display:flex}
+nav.tabbar button{flex:1;background:none;border:0;color:var(--muted);font:inherit;
+  font-size:11px;font-weight:500;padding:8px 0 6px;cursor:pointer;
+  display:flex;flex-direction:column;align-items:center;gap:2px}
+nav.tabbar button svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.7;
+  stroke-linecap:round;stroke-linejoin:round}
+nav.tabbar button.active{color:var(--blue)}
+/* 表單與格子 */
+.form{padding:6px 16px 16px;display:grid;gap:12px}
+.field label{display:block;font-size:13px;color:var(--muted);margin:0 2px 5px}
+.field input,.field select{width:100%;background:var(--fill);border-radius:12px;
+  padding:12px 14px;text-align:left;max-width:none}
+.field select{color:var(--text);background-position:right 14px center}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:14px 16px}
+.grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.grid.four{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.grid.four .tile{padding:14px 2px;font-size:13px}
+.seat-acts .btn{width:100%}
+.seat-acts #seatStop{grid-column:span 2}
+/* 並排狀態格 / 快捷開關格（照原廠擺法） */
+.statgrid{display:grid;gap:10px;padding:14px 16px}
+.statgrid.cols2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.statgrid.cols3{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.statgrid.cols4{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.statgrid+.statgrid{padding-top:0}
+.stat{background:var(--fill);border-radius:16px;padding:12px 14px;min-width:0}
+.stat .k{display:block;font-size:12px;color:var(--muted);line-height:1.3}
+.stat .v{display:block;font-size:20px;font-weight:700;letter-spacing:-.01em;margin-top:3px;
+  font-variant-numeric:tabular-nums;overflow-wrap:anywhere;line-height:1.25}
+.stat .h{display:block;font-size:11px;color:var(--muted);margin-top:2px;line-height:1.35}
+.cols3 .stat{padding:11px 10px}
+.cols3 .stat .k{font-size:11px}
+.cols3 .stat .v{font-size:15px}
+.togglegrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:14px 16px}
+.ttile{background:var(--fill);border-radius:16px;padding:14px;display:flex;flex-direction:column;
+  gap:3px;cursor:pointer;min-width:0}
+.ttile .tlabel{font-size:15px;font-weight:600;line-height:1.3}
+.ttile .thint{font-size:12px;color:var(--muted);line-height:1.35}
+.ttile .switch{margin-top:auto;padding-top:10px;align-self:flex-start}
+.doorgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:14px 16px}
+.doortile{background:var(--fill);border-radius:16px;padding:14px;display:flex;align-items:center;
+  gap:10px;cursor:pointer;font-size:15px;font-weight:500}
+.doortile input{width:22px;height:22px;accent-color:var(--blue);flex:none}
+.tile{background:var(--fill);border:0;border-radius:16px;padding:16px 10px;color:var(--text);
+  font:inherit;font-size:15px;font-weight:600;cursor:pointer;transition:transform .12s;
+  touch-action:none;user-select:none;-webkit-user-select:none}
+.tile:active,.tile.holding{transform:scale(.95);background:rgba(0,113,227,.18)}
+.tile small{display:block;font-weight:400;color:var(--muted);font-size:12px;margin-top:3px}
+.tile:disabled{opacity:.45}
+.pad{border-radius:18px;padding:16px;text-align:left}
+.pad .name{font-size:17px;font-weight:700}
+.pad select{width:100%;max-width:none;text-align:left;margin-top:8px;background-color:var(--card);
+  border-radius:10px;padding:9px 28px 9px 12px;color:var(--text)}
+.pad .gesture{font-size:12px;color:var(--muted);margin-top:10px}
+.listitem{padding:13px 16px;position:relative}
+.listitem+.listitem::before{content:"";position:absolute;left:16px;right:0;top:0;height:.5px;background:var(--sep)}
+.listitem .title{font-size:16px;font-weight:600}
+.listitem .sub{font-size:13px;color:var(--muted);margin-top:2px;overflow-wrap:anywhere}
+.listitem .actions{display:flex;gap:8px;margin-top:10px;align-items:center;flex-wrap:wrap}
+.empty{padding:22px 16px;color:var(--muted);text-align:center;font-size:15px}
+pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;
+  white-space:pre-wrap;overflow-wrap:anywhere;max-height:340px;overflow:auto;color:var(--muted)}
+.checkrow{display:flex;align-items:center;gap:12px;padding:12px 16px;cursor:pointer}
+.checkrow+.checkrow{border-top:.5px solid var(--sep)}
+.checkrow input{width:22px;height:22px;accent-color:var(--blue)}
+.note{font-size:13px;color:var(--muted);margin:10px 6px 0;line-height:1.55}
+.safety{margin-top:34px;text-align:center;color:var(--muted);font-size:13px;line-height:1.7;padding:0 12px}
+/* modal / toast */
+.overlay{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.42);
+  display:none;place-items:end center;padding:0}
+.overlay.show{display:grid}
+.sheet{background:var(--card);width:min(680px,100%);border-radius:24px 24px 0 0;
+  padding:26px 22px calc(22px + var(--bottom-pad));animation:rise .3s ease}
+@media(min-width:700px){.overlay{place-items:center;padding:20px}
+  .sheet{border-radius:24px}}
+@keyframes rise{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}
+.sheet h3{margin:0 0 6px;font-size:21px;font-weight:700}
+.sheet p{margin:0 0 16px;color:var(--muted);font-size:15px}
+.sheet .field{margin-bottom:12px}
+.sheet .btnrow{margin-top:18px}
+.sheet .btn{flex:1}
+#toast{position:fixed;left:50%;bottom:calc(96px + var(--bottom-pad));z-index:120;
+  transform:translate(-50%,16px);background:rgba(29,29,31,.92);color:#fff;
+  padding:11px 20px;border-radius:999px;font-size:15px;font-weight:500;opacity:0;
+  pointer-events:none;transition:all .3s;max-width:88vw;text-align:center}
+@media (prefers-color-scheme:dark){#toast{background:rgba(245,245,247,.94);color:#1d1d1f}}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+.spin{width:18px;height:18px;border-radius:50%;flex:none;
+  border:2.5px solid rgba(255,255,255,.35);border-top-color:#fff;animation:sp 0.8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+
+@media (prefers-reduced-motion:reduce){.tabpage,.sheet{animation:none}html{scroll-behavior:auto}}
+
+</style>
+</head>
+<body>
+<main id="app"></main>
+<nav class="tabbar"><div class="inner"></div></nav>
+<div class="overlay" id="pwOverlay"><div class="sheet">
+  <h3 id="pwTitle">輸入連線密碼</h3><p id="pwBody"></p>
+  <div class="field"><label>目前密碼</label>
+    <input type="password" id="pwInput" autocomplete="current-password"></div>
+  <div class="field" id="pwNewField" style="display:none"><label>新密碼</label>
+    <input type="password" id="pwNewInput" autocomplete="new-password"></div>
+  <div class="btnrow"><button class="btn plain" id="pwCancel">取消</button>
+  <button class="btn primary" id="pwSubmit">登入</button></div>
+</div></div>
+<div class="overlay" id="confirmOverlay"><div class="sheet">
+  <h3 id="confirmTitle"></h3><p id="confirmBody"></p>
+  <div class="btnrow"><button class="btn plain" id="confirmNo">取消</button>
+  <button class="btn primary" id="confirmYes">確認</button></div>
+</div></div>
+<div id="toast" role="status"></div>
+<script>
+// P4-CAN Web Bluetooth shim
+// Replaces the iOS app's WKScriptMessageHandler bridge
+// (window.webkit.messageHandlers.p4.postMessage) with a Web Bluetooth
+// implementation of the same text-line GATT protocol.
+// Protocol notes: ../PROTOCOL-reverse.md
+'use strict';
+(() => {
+  const SERVICE = '5043414e-0001-4e00-8000-00805f9b34fb';
+  const CMD_ID = '5043414e-0002-4e00-8000-00805f9b34fb';
+  const RESP_ID = '5043414e-0003-4e00-8000-00805f9b34fb';
+  const OTA_ID = '5043414e-0004-4e00-8000-00805f9b34fb';
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+
+  const link = {
+    device: null, server: null, cmd: null, resp: null, ota: null,
+    connected: false, connecting: false, apiReady: false,
+    name: '', address: '', mtu: 0, maxPacket: 180, chunk: 0,
+    status: {}, error: '', log: [],
+    seq: 0, rx: new Uint8Array(0), pending: null, queue: Promise.resolve(),
+    lastStAt: 0, stage: '',
+  };
+
+  // The log is meant to be copied out of the page (iPhone Safari has no
+  // usable console), so never record secrets: apib packets carry request
+  // bodies, which include the board password on login.
+  function redact(s) {
+    return String(s)
+      .replace(/^(> apib \d+ )[\s\S]*$/, '$1[body 已遮蔽]')
+      .replace(/\b(token|password|passwd|pwd)=[^&\s]*/gi, '$1=***');
+  }
+
+  function logLine(s) {
+    const t = new Date();
+    const ts = t.toTimeString().slice(0, 8) + '.' +
+      String(t.getMilliseconds()).padStart(3, '0');
+    const line = ts + ' ' + redact(s);
+    link.log.push(line);
+    if (link.log.length > 300) link.log.splice(0, link.log.length - 300);
+    console.debug('[p4-ble]', line);
+  }
+
+  function errText(e) {
+    return (e && e.name ? e.name + ': ' : '') + ((e && e.message) || String(e));
+  }
+  function stage(name) {
+    link.stage = name;
+    logLine('[stage] ' + name + ' ...');
+  }
+  function stageOk(name, extra) {
+    logLine('[stage] ' + name + ' ok' + (extra ? ' ' + extra : ''));
+  }
+  function withTimeout(promise, ms, label) {
+    let timer;
+    return Promise.race([
+      Promise.resolve(promise),
+      new Promise((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(label + ' 逾時（' + Math.round(ms / 1000) + ' 秒無回應）')), ms);
+      }),
+    ]).finally(() => clearTimeout(timer));
+  }
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function diagText() {
+    const head = [
+      'P4-CAN Web Bluetooth 診斷紀錄',
+      '時間：' + new Date().toISOString(),
+      '安全連線（HTTPS/localhost）：' +
+        (typeof window !== 'undefined' ? !!window.isSecureContext : '?'),
+      'navigator.bluetooth：' + (navigator.bluetooth ? '有' : '無'),
+      '連線狀態：connected=' + link.connected + ' apiReady=' + link.apiReady +
+        ' name=' + (link.name || '-') + ' mtu=' + link.mtu +
+        ' chunk=' + link.chunk + ' maxPacket=' + link.maxPacket,
+      '最後錯誤：' + (link.error || '-'),
+      '連線階段：' + (link.stage || '-'),
+      'UA：' + (navigator.userAgent || '-'),
+      '---',
+    ];
+    return head.concat(link.log).join('\n');
+  }
+
+  function parseKV(text) {
+    const out = {};
+    for (const tok of text.trim().split(/\s+/)) {
+      const i = tok.indexOf('=');
+      if (i > 0) {
+        const k = tok.slice(0, i), v = tok.slice(i + 1);
+        out[k] = /^-?\d+$/.test(v) ? parseInt(v, 10) : v;
+      }
+    }
+    return out;
+  }
+
+  // ---- RX reassembly -------------------------------------------------
+  // Firmware replies are either text lines ("ok who ...", "st ...",
+  // "err ...") or a JSON tunnel frame: "j <seq> <status> <len>\n"
+  // followed by <len> raw bytes and a "j <seq> end\n" line.
+  function feed(bytes) {
+    const merged = new Uint8Array(link.rx.length + bytes.length);
+    merged.set(link.rx); merged.set(bytes, link.rx.length);
+    link.rx = merged;
+    for (;;) {
+      const p = link.pending;
+      if (p && p.jsonRemaining != null) {
+        if (p.jsonRemaining > 0) {
+          const take = Math.min(p.jsonRemaining, link.rx.length);
+          if (take === 0) return;
+          p.jsonChunks.push(link.rx.slice(0, take));
+          link.rx = link.rx.slice(take);
+          p.jsonRemaining -= take;
+          continue;
+        }
+        // fall through to read the trailing "j <seq> end" line
+      }
+      const nl = link.rx.indexOf(10);
+      if (nl < 0) return;
+      const line = dec.decode(link.rx.slice(0, nl)).replace(/\r$/, '');
+      link.rx = link.rx.slice(nl + 1);
+      handleLine(line);
+    }
+  }
+
+  function settle(p, value, isError) {
+    if (link.pending === p) link.pending = null;
+    clearTimeout(p.timer);
+    if (isError) p.reject(value); else p.resolve(value);
+  }
+
+  function handleLine(line) {
+    if (!line) return;
+    logLine('< ' + line.slice(0, 160));
+    const p = link.pending;
+    if (line.startsWith('j ')) {
+      const parts = line.split(/\s+/);
+      // j <seq> <status> <len>  |  j <seq> end
+      if (p && p.kind === 'api' && String(p.seq) === parts[1]) {
+        if (parts[2] === 'end') {
+          const total = p.jsonChunks.reduce((n, c) => n + c.length, 0);
+          const buf = new Uint8Array(total);
+          let off = 0;
+          for (const c of p.jsonChunks) { buf.set(c, off); off += c.length; }
+          const text = dec.decode(buf);
+          let result;
+          try { result = JSON.parse(text); }
+          catch { result = { ok: true, status: p.httpStatus, text }; }
+          if (result && typeof result === 'object' && !('ok' in result)) result.ok = p.httpStatus < 400;
+          settle(p, result);
+        } else {
+          p.httpStatus = parseInt(parts[2], 10) || 200;
+          p.jsonRemaining = parseInt(parts[3], 10) || 0;
+          p.jsonChunks = [];
+          if (p.jsonRemaining === 0) { /* end line comes next */ }
+        }
+      }
+      return;
+    }
+    if (line.startsWith('ok who')) {
+      const kv = parseKV(line.slice(3));
+      link.apiReady = kv.api === 1;
+      link.mtu = kv.mtu || link.mtu;
+      link.chunk = kv.chunk || 0;
+      if (link.chunk) link.maxPacket = Math.min(180, Math.max(23, link.chunk));
+      link.status = { ...link.status, ...kv };
+      if (p && p.kind === 'who') settle(p, kv);
+      return;
+    }
+    if (line.startsWith('st ')) {
+      link.status = { ...link.status, ...parseKV(line.slice(3)) };
+      if (p && (p.kind === 'st' || p.kind === 'cmd')) {
+        settle(p, { ok: true, status: link.status, message: line });
+      }
+      return;
+    }
+    if (line.startsWith('ok set')) {
+      link.status = { ...link.status, ...parseKV(line.slice(6)) };
+      if (p) settle(p, { ok: true, status: link.status, message: line });
+      return;
+    }
+    if (line.startsWith('err')) {
+      const reason = line.replace(/^err\s*/, '') || 'error';
+      if (p) settle(p, { ok: false, error: reason });
+      return;
+    }
+    if (line.startsWith('ok')) {
+      if (p && p.kind !== 'api') settle(p, { ok: true, status: link.status, message: line });
+      return;
+    }
+    // p ota progress and anything else: log only
+  }
+
+  // ---- TX ------------------------------------------------------------
+  async function writePacket(bytes) {
+    logLine('> ' + dec.decode(bytes.slice(0, 120)).replace(/\n/g, '\\n'));
+    const c = link.cmd;
+    // beacio/舊 polyfill 可能只有 writeValue；有 withResponse 優先用它，
+    // 若實作丟 NotSupportedError 再退回 writeValue，不要讓錯誤被 who 逾時遮蔽。
+    if (typeof c.writeValueWithResponse === 'function') {
+      try { await c.writeValueWithResponse(bytes); return; }
+      catch (e) {
+        if (e && e.name === 'NotSupportedError' && typeof c.writeValue === 'function') {
+          logLine('writeValueWithResponse unsupported, fallback writeValue');
+          await c.writeValue(bytes); return;
+        }
+        throw e;
+      }
+    }
+    if (typeof c.writeValue === 'function') { await c.writeValue(bytes); return; }
+    throw new Error('cmd characteristic 沒有可用的寫入方法');
+  }
+
+  function enqueue(fn) {
+    const run = link.queue.then(fn, fn);
+    link.queue = run.then(() => {}, () => {});
+    return run;
+  }
+
+  function waitReply(kind, seq, timeoutMs) {
+    const p = { kind, seq, jsonRemaining: null, jsonChunks: [], httpStatus: 0 };
+    p.promise = new Promise((resolve, reject) => {
+      p.resolve = resolve; p.reject = reject;
+      p.timer = setTimeout(() => {
+        if (link.pending === p) link.pending = null;
+        reject(new Error('藍牙請求逾時（' + kind + ' ' +
+          Math.round(timeoutMs / 1000) + ' 秒無回應）'));
+      }, timeoutMs);
+    });
+    link.pending = p;
+    return p;
+  }
+
+  async function sendLine(line, kind, timeoutMs = 10000) {
+    if (!link.connected || !link.cmd) return { ok: false, error: '尚未連線 P4' };
+    return enqueue(async () => {
+      const p = waitReply(kind, 0, timeoutMs);
+      try { await writePacket(enc.encode(line + '\n')); }
+      catch (e) {
+        logLine('write failed (' + kind + '): ' + errText(e));
+        settle(p, e, true);
+      }
+      return p.promise;
+    });
+  }
+
+  async function apiTunnel(path, method, body) {
+    if (!link.connected || !link.cmd) return { ok: false, error: '尚未連線 P4' };
+    if (method !== 'GET' && method !== 'POST') return { ok: false, error: 'method' };
+    const bodyBytes = enc.encode(body || '');
+    if (bodyBytes.length > 8192) return { ok: false, error: 'body-big' };
+    return enqueue(async () => {
+      link.seq = (link.seq % 99) + 1;
+      const seq = link.seq;
+      const head = `api ${seq} ${method} ${path}` +
+        (bodyBytes.length ? ` ${bodyBytes.length}` : '') + '\n';
+      const p = waitReply('api', seq, 32000);
+      try {
+        await writePacket(enc.encode(head));
+        if (bodyBytes.length) {
+          const prefix = enc.encode(`apib ${seq} `);
+          const room = Math.max(1, Math.min(160, link.maxPacket - prefix.length));
+          for (let off = 0; off < bodyBytes.length; off += room) {
+            const slice = bodyBytes.slice(off, off + room);
+            const pkt = new Uint8Array(prefix.length + slice.length);
+            pkt.set(prefix); pkt.set(slice, prefix.length);
+            await writePacket(pkt);
+          }
+        }
+      } catch (e) {
+        logLine('write failed (api): ' + errText(e));
+        settle(p, e, true);
+      }
+      return p.promise;
+    });
+  }
+
+  // ---- Connection ----------------------------------------------------
+  async function pickDevice(forceAll) {
+    if (!navigator.bluetooth) {
+      throw new Error('找不到 Web Bluetooth：iPhone 請在 Safari 啟用 beacio 擴充功能並允許此網站；或改用 Android／桌面版 Chrome');
+    }
+    let device;
+    if (forceAll) {
+      // Manual fallback for an empty filtered picker (e.g. beacio not
+      // matching namePrefix/service filters): show everything nearby.
+      stage('requestDevice');
+      logLine('requestDevice: acceptAllDevices (manual fallback)');
+      device = await navigator.bluetooth.requestDevice({
+        acceptAllDevices: true,
+        optionalServices: [SERVICE],
+      });
+    } else try {
+      stage('requestDevice');
+      logLine('requestDevice: filter namePrefix P4-CAN or service ' + SERVICE);
+      device = await navigator.bluetooth.requestDevice({
+        filters: [{ namePrefix: 'P4-CAN' }, { services: [SERVICE] }],
+        optionalServices: [SERVICE],
+      });
+    } catch (e) {
+      if (e && e.name === 'SecurityError') {
+        throw new Error('此頁面被嵌在框架內，瀏覽器禁止 Web Bluetooth；請改用直接託管的網址在 Safari 一般分頁開啟');
+      }
+      if (e && e.name === 'NotFoundError') {
+        logLine('requestDevice: picker empty or cancelled; use 顯示全部裝置 fallback');
+        throw e; // user cancelled / empty picker
+      }
+      logLine('requestDevice filter rejected (' + (e.name || e) + '), retrying acceptAllDevices');
+      device = await navigator.bluetooth.requestDevice({
+        acceptAllDevices: true,
+        optionalServices: [SERVICE],
+      });
+    }
+    stageOk('requestDevice', 'picked=' + (device.name || '(no name)'));
+    link.device = device;
+    link.name = device.name || 'P4-CAN';
+    link.address = device.id;
+    if (!device.__p4DiscListener) {
+      device.__p4DiscListener = true;
+      device.addEventListener('gattserverdisconnected', () => {
+        const was = link.connected || link.connecting;
+        link.connected = false; link.apiReady = false; link.connecting = false;
+        link.server = null; link.cmd = null; link.resp = null; link.ota = null;
+        if (was) link.error = '已中斷連線';
+        logLine('gattserverdisconnected');
+        if (link.pending) settle(link.pending, { ok: false, error: '已中斷連線' });
+      });
+    }
+    return device;
+  }
+
+  function cleanupLink(reason) {
+    // 失敗時主動斷開半開連線，避免板子被佔住、下次 connect 繼續失敗。
+    try {
+      if (link.device && link.device.gatt && link.device.gatt.connected) {
+        logLine('cleanup: gatt.disconnect (' + reason + ')');
+        link.device.gatt.disconnect();
+      }
+    } catch (e) { logLine('cleanup disconnect error: ' + errText(e)); }
+    link.server = null; link.cmd = null; link.resp = null; link.ota = null;
+    link.connected = false; link.apiReady = false; link.connecting = false;
+    if (link.pending) settle(link.pending, { ok: false, error: reason });
+  }
+
+  async function connect() {
+    if (link.connected && link.apiReady) return { ok: true, link: { address: link.address } };
+    if (link.connecting) return { ok: false, error: '連線進行中，請稍候' };
+    link.connecting = true; link.error = '';
+    try {
+      const device = link.device || await pickDevice();
+      // gatt.connect 在 beacio 上可能無限卡住（無逾時），給它逾時並自動重試一次。
+      let server = null, lastErr = null;
+      for (let attempt = 1; attempt <= 2 && !server; attempt++) {
+        stage('gatt.connect');
+        try {
+          server = await withTimeout(device.gatt.connect(), 12000, 'gatt.connect');
+          stageOk('gatt.connect', 'attempt=' + attempt);
+        } catch (e) {
+          lastErr = e;
+          logLine('[stage] gatt.connect failed attempt=' + attempt + ': ' + errText(e));
+          cleanupLink('gatt.connect failed');
+          link.connecting = true; // cleanup 會清掉，重試期間保持
+          if (attempt < 2) await sleep(800);
+        }
+      }
+      if (!server) throw lastErr || new Error('gatt.connect 失敗');
+      link.server = server;
+
+      stage('getPrimaryService');
+      const service = await withTimeout(server.getPrimaryService(SERVICE), 10000, 'getPrimaryService')
+        .catch((e) => { logLine('[stage] getPrimaryService failed: ' + errText(e)); throw e; });
+      stageOk('getPrimaryService');
+
+      stage('getCharacteristics');
+      link.cmd = await withTimeout(service.getCharacteristic(CMD_ID), 10000, 'getCharacteristic cmd')
+        .catch((e) => { logLine('[stage] getCharacteristics cmd failed: ' + errText(e)); throw e; });
+      link.resp = await withTimeout(service.getCharacteristic(RESP_ID), 10000, 'getCharacteristic resp')
+        .catch((e) => { logLine('[stage] getCharacteristics resp failed: ' + errText(e)); throw e; });
+      try { link.ota = await service.getCharacteristic(OTA_ID); } catch { link.ota = null; }
+      const props = (c) => c && c.properties ? ['read', 'write', 'writeWithoutResponse', 'notify', 'indicate']
+        .filter((k) => c.properties[k]).join('+') || '(none)' : '(unknown)';
+      stageOk('getCharacteristics', 'cmd=' + props(link.cmd) + ' resp=' + props(link.resp) +
+        ' ota=' + (link.ota ? props(link.ota) : 'no') +
+        ' writeWithResponse=' + (typeof link.cmd.writeValueWithResponse) +
+        ' writeValue=' + (typeof link.cmd.writeValue));
+
+      if (!link.resp.__p4NotifyListener) {
+        link.resp.__p4NotifyListener = true;
+        link.resp.addEventListener('characteristicvaluechanged', (e) => {
+          const v = e.target.value;
+          feed(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+        });
+      }
+      stage('startNotifications');
+      await withTimeout(link.resp.startNotifications(), 10000, 'startNotifications')
+        .catch((e) => { logLine('[stage] startNotifications failed: ' + errText(e)); throw e; });
+      stageOk('startNotifications');
+
+      link.connected = true;
+      // who：原廠 App 有配對重試；若第一次無回應（可能在等系統配對/綁定），
+      // 隔一秒再送一次。兩次都無回應才判定失敗並清理連線。
+      stage('who');
+      let who = null, whoErr = null;
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          who = await sendLine('who', 'who', 12000);
+          break;
+        } catch (e) {
+          whoErr = e;
+          logLine('[stage] who failed attempt=' + attempt + ': ' + errText(e));
+          if (!link.connected) break;
+          if (attempt < 2) await sleep(1000);
+        }
+      }
+      if (!who) throw whoErr || new Error('who 無回應');
+      if (who.api !== 1) {
+        link.apiReady = false;
+        const msg = '韌體不支援控制通道（who api=' + who.api + '），請更新韌體';
+        logLine('[stage] who failed: ' + msg);
+        cleanupLink(msg);
+        link.error = msg;
+        return { ok: false, error: msg };
+      }
+      stageOk('who', 'api=1 mtu=' + link.mtu + ' chunk=' + link.chunk);
+      link.connecting = false;
+      sendLine('st', 'st').catch(() => {});
+      return { ok: true, link: { address: link.address } };
+    } catch (e) {
+      const at = link.stage || 'connect';
+      link.error = '[' + at + '] ' + errText(e);
+      logLine('connect failed at ' + at + ': ' + errText(e));
+      cleanupLink(link.error);
+      return { ok: false, error: link.error };
+    }
+  }
+
+  function stateReply() {
+    if (link.connected && link.apiReady && Date.now() - link.lastStAt > 3000) {
+      link.lastStAt = Date.now();
+      sendLine('st', 'st').catch(() => {});
+    }
+    return {
+      ok: true,
+      state: {
+        connected: link.connected, connecting: link.connecting,
+        apiReady: link.apiReady, name: link.name, address: link.address,
+        mtu: link.mtu, status: link.status, error: link.error,
+        ota: { active: false }, log: link.log.slice(-80),
+      },
+    };
+  }
+
+  // ---- Bridge entry --------------------------------------------------
+  async function postMessage(msg) {
+    const path = msg.path || '';
+    const method = msg.method || 'GET';
+    const body = msg.body || '';
+    try {
+      if (path === '/api/state') return stateReply();
+      if (path.startsWith('/api/scan')) {
+        const device = await pickDevice(path.includes('all=1'));
+        return { ok: true, devices: [{ name: device.name || 'P4-CAN', address: device.id, rssi: null }] };
+      }
+      if (path === '/api/connect') return await connect();
+      if (path === '/api/disconnect') {
+        try { link.device?.gatt?.disconnect(); } catch {}
+        link.connected = false; link.apiReady = false;
+        return { ok: true };
+      }
+      if (path === '/api/cmd') {
+        let line = '';
+        try { line = JSON.parse(body).line || ''; } catch { line = body; }
+        if (!/^set ((hs|fog|amb|perm|ash)=[01]|ambp=[0-9]+)( ((hs|fog|amb|perm|ash)=[01]|ambp=[0-9]+))*$/.test(line) &&
+            !/^(ping|st|who|reboot)$/.test(line)) {
+          return { ok: false, error: 'bad-arg' };
+        }
+        return await sendLine(line, 'cmd');
+      }
+      if (path.startsWith('/b/')) return await apiTunnel(path, method, body);
+      return { ok: false, error: 'unsupported: ' + path };
+    } catch (e) {
+      return { ok: false, error: e.message || String(e) };
+    }
+  }
+
+  // Install the bridge the UI calls. In WKWebView-based BLE browsers
+  // (Bluefy / BLE Link) window.webkit.messageHandlers is a native object
+  // that may reject new properties, so fall back to replacing
+  // window.webkit wholesale; the UI only ever reads messageHandlers.p4.
+  (function installBridge() {
+    const bridge = { postMessage };
+    window.__p4Bridge = bridge; // UI calls this; webkit path is best-effort
+    try {
+      window.webkit = window.webkit || {};
+      window.webkit.messageHandlers = window.webkit.messageHandlers || {};
+      window.webkit.messageHandlers.p4 = bridge;
+      if (window.webkit.messageHandlers.p4 === bridge) return;
+    } catch { /* fall through */ }
+    try {
+      Object.defineProperty(window, 'webkit', {
+        value: { messageHandlers: { p4: bridge } },
+        configurable: true, writable: true,
+      });
+      if (window.webkit.messageHandlers.p4 === bridge) return;
+    } catch { /* fall through */ }
+    try {
+      window.webkit = { messageHandlers: { p4: bridge } };
+    } catch { /* UI will report the missing bridge */ }
+  })();
+  window.__p4BleLink = link; // debug / tests
+  window.__p4BleDiag = diagText;
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('error', (e) => {
+      logLine('window error: ' + (e.message || e.type || 'unknown'));
+    });
+    window.addEventListener('unhandledrejection', (e) => {
+      const r = e.reason;
+      logLine('unhandled rejection: ' + ((r && r.message) || r || 'unknown'));
+    });
+  }
+  logLine('Web Bluetooth shim ready' + (navigator.bluetooth ? '' : ' (no Web Bluetooth in this browser)'));
+})();
+
+</script>
+<script>
+// 設定驅動的功能表：對應原廠 v32 介面五分頁的控制項。
+// 每個控制項定義：型別、標籤、狀態來源路徑（store 內的點路徑）、
+// 送出方式。頁面用通用渲染 + buildRequest 統一處理，避免逐項手寫。
+// 參數格式依原廠介面推得：bridgePost 把參數放 query string、body 為空；
+// 少數端點（feifan/action、access）用 JSON / 原始字串 body，另行標記。
+'use strict';
+
+function q(params) {
+  const parts = [];
+  for (const k of Object.keys(params || {})) {
+    if (params[k] === undefined || params[k] === null) continue;
+    parts.push(encodeURIComponent(k) + '=' + encodeURIComponent(String(params[k])));
+  }
+  return parts.length ? '?' + parts.join('&') : '';
+}
+
+// 依控制項定義與新值組出請求：
+// 回傳 {kind:'api', method, path, body} 或 {kind:'set', values} 或 {kind:'action', action}
+function buildRequest(control, value) {
+  const send = control.send || {};
+  if (send.kind === 'set') {
+    const values = {};
+    values[send.key] = control.type === 'toggle' ? (value ? 1 : 0) : Number(value);
+    return { kind: 'set', values: values };
+  }
+  if (send.kind === 'togglePath') {
+    return { kind: 'api', method: 'POST', path: value ? send.on : send.off, body: '' };
+  }
+  if (send.kind === 'api') {
+    const params = Object.assign({}, send.fixed || {});
+    if (send.param) {
+      params[send.param] = control.type === 'toggle'
+        ? (value ? 1 : 0)
+        : (send.stringValue ? String(value) : Number(value));
+    }
+    if (send.invert) params[send.param] = 100 - Number(value);
+    return { kind: 'api', method: 'POST', path: send.path + q(params), body: '' };
+  }
+  if (send.kind === 'json') {
+    const body = Object.assign({}, send.fixed || {});
+    if (send.param) body[send.param] = control.type === 'toggle' ? (value ? 1 : 0) : value;
+    return { kind: 'api', method: 'POST', path: send.path, body: JSON.stringify(body) };
+  }
+  if (send.kind === 'action') return { kind: 'action', action: send.action, value: value };
+  return { kind: 'none' };
+}
+
+function getPath(obj, path) {
+  if (!obj || !path) return undefined;
+  let cur = obj;
+  for (const k of String(path).split('.')) {
+    if (cur === null || cur === undefined) return undefined;
+    cur = cur[k];
+  }
+  return cur;
+}
+
+function truthy(v) { return v === true || v === 1 || v === '1'; }
+
+// 從 store 回填控制項目前值（toggle→bool、slider/number→數字、select→選項 index）
+function extractValue(control, store) {
+  let v = getPath(store, control.source);
+  if (control.invertSource && typeof v === 'number') v = 100 - v;
+  if (control.type === 'toggle') return truthy(v);
+  if (control.type === 'select') {
+    const opts = control.options || [];
+    const idx = opts.findIndex((o) => String(o.value) === String(v));
+    return idx >= 0 ? idx : 0;
+  }
+  const n = Number(v);
+  return Number.isFinite(n) ? n : (control.defaultValue || 0);
+}
+
+function formatDisplay(control, store) {
+  let v = getPath(store, control.source);
+  if (control.format) return control.format(v, store);
+  if (v === undefined || v === null || v === '') return '—';
+  if (typeof v === 'boolean') return v ? '是' : '否';
+  return String(v) + (control.unit ? ' ' + control.unit : '');
+}
+
+const SEC_OPTIONS = [0, 1, 2, 3, 5, 8, 10, 15, 20, 30, 45, 60].map((s) => ({
+  value: s, label: s === 0 ? '手動停止' : s + ' 秒',
+}));
+const AMB_COLORS = ['暖白', '藍', '紫', '洋紅', '紅', '橙', '薄荷綠'];
+
+// 分頁與區塊。tab: home 總覽 / control 控制 / device 裝置 / fflab 非凡 / maintain 維護
+const SECTIONS = [
+  // ---------- 總覽 ----------
+  { tab: 'home', id: 'homeStatus', title: '連線與系統', controls: [
+    { id: 'fw', type: 'display', label: '韌體版本', source: 'status.fw' },
+    { id: 'up', type: 'display', label: '運作時間', source: 'status.up',
+      format: (v) => v == null ? '—' : (v < 3600 ? Math.floor(v / 60) + ' 分' : Math.floor(v / 3600) + ' 時 ' + Math.floor(v % 3600 / 60) + ' 分') },
+    { id: 'heap', type: 'display', label: '可用記憶體', source: 'status.heap',
+      format: (v) => v == null ? '—' : Math.round(Number(v) / 1024) + ' KB' },
+    { id: 'chipTemp', type: 'display', label: '板子晶片溫度', source: 'chipTemp.chipTempC',
+      format: (v) => typeof v === 'number' ? v.toFixed(1) + ' °C' : '—' },
+    { id: 'boot', type: 'display', label: '重新啟動紀錄', source: 'lite.system.bootCount',
+      format: (v, s) => v == null ? '—' : v + ' · ' + ((s.lite && s.lite.system && s.lite.system.resetReasonName) || '—') },
+    { id: 'can1', type: 'display', label: 'CAN 1', source: 'homeFast.fast.cantraffic', format: (v) => canText(v, 1) },
+    { id: 'can2', type: 'display', label: 'CAN 2', source: 'homeFast.fast.cantraffic', format: (v) => canText(v, 2) },
+    { id: 'can3', type: 'display', label: 'CAN 3', source: 'homeFast.fast.cantraffic', format: (v) => canText(v, 3) },
+  ] },
+  { tab: 'home', id: 'homeInject', title: '注入狀態', controls: [
+    { id: 'r79State', type: 'display', label: '送出狀態', source: 'homeFast.fast.r79.txState' },
+    { id: 'r79Reason', type: 'display', label: '原因', source: 'homeFast.fast.r79.txReason' },
+    { id: 'r79Ok', type: 'display', label: '送出正常', source: 'homeFast.fast.r79.txOk' },
+    { id: 'r79Fail', type: 'display', label: '失敗', source: 'homeFast.fast.r79.txFail' },
+    { id: 'r79Last', type: 'display', label: '上次送出', source: 'homeFast.fast.r79.lastTxAgeMs',
+      format: (v) => v == null ? '—' : (v < 1000 ? Math.round(v) + ' ms' : (v / 1000).toFixed(1) + ' 秒前') },
+  ] },
+  { tab: 'home', id: 'homeQuick', title: '快捷開關', controls: [
+    { id: 'hqTlssc', type: 'toggle', label: 'TL SSC 聯動', hint: '受限車輛 / TL SSC 還原（兩項聯動）',
+      source: 'feats.tlsscRestore', send: { kind: 'action', action: 'linkedTlssc' } },
+    { id: 'hqNag', type: 'toggle', label: 'Nag Killer', hint: '提醒抑制',
+      source: 'nag.enabled', send: { kind: 'action', action: 'nagToggle' } },
+    { id: 'hqBlink', type: 'toggle', label: '自動方向燈', hint: '僅 NOA · 變換車道打方向燈',
+      source: 'lite.blink.enabled', send: { kind: 'action', action: 'blinkToggle' } },
+    { id: 'hqPreheat', type: 'toggle', label: '電池預熱', hint: '開關與預熱狀態',
+      source: 'preheat.enabled', send: { kind: 'api', path: '/api/preheat/set', param: 'enabled' } },
+  ] },
+
+  // ---------- 控制 ----------
+  { tab: 'control', id: 'quick', title: '快捷控制', controls: [
+    { id: 'qHs', type: 'toggle', label: '遠光燈爆閃', hint: '連按三下 / 按住', source: 'status.hs', send: { kind: 'set', key: 'hs' } },
+    { id: 'qFog', type: 'toggle', label: '後霧燈爆閃', hint: '連點兩下起閃', source: 'status.fog', send: { kind: 'set', key: 'fog' } },
+    { id: 'qAmb', type: 'toggle', label: '氣氛燈閃爍', hint: '跟隨轉向', source: 'status.amb', send: { kind: 'set', key: 'amb' } },
+    { id: 'ambp', type: 'slider', label: '氣氛燈亮度', hint: '快捷亮度（%）', source: 'status.ambp',
+      min: 0, max: 100, step: 5, defaultValue: 50, send: { kind: 'set', key: 'ambp' } },
+    { id: 'qPerm', type: 'toggle', label: 'AP 強制遠光燈', hint: '需撥桿', source: 'status.perm', send: { kind: 'set', key: 'perm' } },
+    { id: 'qAsh', type: 'toggle', label: '自動換檔', hint: 'P/R 自動', source: 'status.ash', send: { kind: 'set', key: 'ash' } },
+    { id: 'qStop', type: 'button', label: '立即停止爆閃', hint: '爆閃中可用', send: { kind: 'action', action: 'stopStrobe' } },
+  ] },
+  { tab: 'control', id: 'lighting', title: '燈光與爆閃', controls: [
+    { id: 'ltHigh', type: 'display', label: '遠光燈爆閃狀態', source: 'lights',
+      format: (v) => v && (v.strobeRunning || v.highStrobeRunning) ? '運作中' : '待觸發' },
+    { id: 'ltFog', type: 'display', label: '後霧燈爆閃狀態', source: 'lights',
+      format: (v) => v && (v.fogRunning || v.fogStrobeRunning) ? '運作中' : '待觸發' },
+    { id: 'highSec', type: 'select', label: '遠光燈持續時間', hint: '最長閃爍時間；0 = 手動',
+      source: 'lights.highSec', options: SEC_OPTIONS,
+      send: { kind: 'api', path: '/api/lighting/update', param: 'highSec', stringValue: true } },
+    { id: 'highTrig', type: 'select', label: '遠光燈爆閃觸發方式', source: 'lights.highTrig',
+      options: [{ value: 0, label: '快速連按三下' }, { value: 1, label: '按住，放開停止' }, { value: 2, label: '連按三下或按住' }],
+      send: { kind: 'api', path: '/api/lighting/update', param: 'highTrig', stringValue: true } },
+    { id: 'fogTrig', type: 'select', label: '後霧燈爆閃觸發方式', source: 'lights.fogTrig',
+      options: [{ value: 1, label: '連點兩下左滾輪' }, { value: 0, label: '舊版滾輪手勢' }],
+      send: { kind: 'api', path: '/api/lighting/update', param: 'fogTrig', stringValue: true } },
+    { id: 'highShare', type: 'slider', label: '遠近光燈持續時間比例', hint: '遠光燈請求比例（%）',
+      source: 'lights.highShare', min: 20, max: 80, step: 1, defaultValue: 50,
+      send: { kind: 'api', path: '/api/lighting/update', param: 'highShare', stringValue: true } },
+    { id: 'highHalf', type: 'select', label: '遠光燈爆閃頻率', hint: '半週期；頻率 = 500 ÷ 半週期',
+      source: 'lights.highHalf',
+      options: [250, 200, 165, 125, 100, 85, 70, 60, 50, 40].map((d) => ({ value: d, label: (500 / d).toFixed(1) + ' Hz' })),
+      send: { kind: 'api', path: '/api/lighting/update', param: 'highHalf', stringValue: true } },
+    { id: 'fogSec', type: 'select', label: '後霧燈持續時間', hint: '0 = 手動停止',
+      source: 'lights.fogSec', options: SEC_OPTIONS,
+      send: { kind: 'api', path: '/api/lighting/update', param: 'fogSec', stringValue: true } },
+    { id: 'dynamicBrakeMode', type: 'select', label: '動態煞車燈', source: 'lights.dynamicBrakeMode',
+      options: [{ value: 0, label: '關閉' }, { value: 1, label: '標準' }, { value: 2, label: '強' }],
+      send: { kind: 'api', path: '/api/lighting/update', param: 'dynamicBrakeMode', stringValue: true } },
+  ] },
+  { tab: 'control', id: 'ambient', title: '方向燈氣氛燈閃爍', controls: [
+    { id: 'ambientBlink', type: 'toggle', label: '氣氛燈跟隨方向燈', hint: '需車載系統顏色訊框',
+      source: 'lights.ambientBlink', send: { kind: 'api', path: '/api/lighting/update', param: 'ambientBlink', stringValue: true } },
+    { id: 'ambientPreset', type: 'select', label: '閃爍顏色', source: 'lights.ambientPreset',
+      options: AMB_COLORS.map((n, i) => ({ value: i + 1, label: n })),
+      send: { kind: 'api', path: '/api/lighting/update', param: 'ambientPreset', stringValue: true } },
+    { id: 'ambientMode', type: 'select', label: '閃爍模式', source: 'lights.ambientMode',
+      options: [{ value: 0, label: '呼吸 · 單色' }, { value: 1, label: '交替 · 雙色' }],
+      send: { kind: 'api', path: '/api/lighting/update', param: 'ambientMode', stringValue: true } },
+    { id: 'ambientColor2', type: 'select', label: '交替第二色', source: 'lights.ambientColor2',
+      options: [{ value: 0, label: '跟隨車輛目前顏色' }].concat(AMB_COLORS.map((n, i) => ({ value: i + 1, label: n }))),
+      send: { kind: 'api', path: '/api/lighting/update', param: 'ambientColor2', stringValue: true } },
+    { id: 'ambientHi', type: 'slider', label: '呼吸最亮', source: 'lights.ambientHi',
+      min: 32, max: 255, step: 1, defaultValue: 255,
+      send: { kind: 'api', path: '/api/lighting/update', param: 'ambientHi', stringValue: true } },
+    { id: 'ambientLo', type: 'slider', label: '呼吸最暗', source: 'lights.ambientLo',
+      min: 0, max: 128, step: 1, defaultValue: 0,
+      send: { kind: 'api', path: '/api/lighting/update', param: 'ambientLo', stringValue: true } },
+    { id: 'ambientRate', type: 'slider', label: '呼吸速度', hint: '100 = 跟隨方向燈',
+      source: 'lights.ambientRate', min: 20, max: 200, step: 10, defaultValue: 100,
+      send: { kind: 'api', path: '/api/lighting/update', param: 'ambientRate', stringValue: true } },
+  ] },
+  { tab: 'control', id: 'preheat', title: '電池預熱', controls: [
+    { id: 'preheatOn', type: 'toggle', label: '電池預熱', source: 'preheat.enabled',
+      send: { kind: 'api', path: '/api/preheat/set', param: 'enabled' } },
+    { id: 'heatCurrent', type: 'display', label: '目前電池溫度', source: 'preheat',
+      format: (v) => { const t = packTemp(v); return t === null ? '—' : t.toFixed(1) + ' °C'; } },
+    { id: 'heatState', type: 'display', label: '預熱狀態', source: 'preheat',
+      format: (v) => !v ? '等待讀取' : v.supported === false && !v.enabled ? '目前車型設定不支援'
+        : v.targetReached && !v.enabled ? '已達到目標溫度'
+        : v.enabled ? (v.blocked ? '已啟用，目前條件未滿足' : v.active ? '預熱請求送出中' : '已啟用，等待執行') : '已關閉' },
+  ] },
+  { tab: 'control', id: 'features', title: '行車功能', controls: [
+    { id: 'doorCancel', type: 'toggle', label: '車門按鍵取消變換車道', hint: '按前車門開啟鍵取消打方向燈變換車道',
+      source: 'feats.doorCancel', send: { kind: 'api', path: '/api/features/door-cancel', param: 'enabled' } },
+    { id: 'apDriveProfile', type: 'toggle', label: 'AP 加速與動能回收', hint: '輔助轉向或 NOA 啟用時使用舒適加速與設定回收強度',
+      source: 'feats.apDriveProfile', send: { kind: 'api', path: '/api/features/ap-drive-profile', param: 'enabled' } },
+    { id: 'tlsscLinked', type: 'toggle', label: '受限車輛 · TL SSC 還原', hint: '兩項聯動開啟或關閉',
+      source: 'feats.tlsscRestore', send: { kind: 'action', action: 'linkedTlssc' } },
+    { id: 'tlsscAp', type: 'toggle', label: 'TL SSC 紅綠燈控制', hint: '僅 AP · 紅綠燈 / 停止線辨識',
+      source: 'lite.summon.tlssc', send: { kind: 'togglePath', on: '/api/summon/tlssc-enable', off: '/api/summon/tlssc-disable' } },
+  ] },
+  { tab: 'control', id: 'adv', title: '駕駛輔助', controls: [
+    { id: 'nagOn', type: 'toggle', label: 'Nag Killer · 提醒抑制', source: 'nag.enabled',
+      send: { kind: 'action', action: 'nagToggle' } },
+    { id: 'nagMode', type: 'select', label: '提醒抑制模式', hint: 'A / B / C / H，切換後立即生效',
+      source: 'nag.mode',
+      options: [{ value: 0, label: '模式 A' }, { value: 1, label: '模式 B' }, { value: 3, label: '模式 C' }, { value: 7, label: '模式 H' }],
+      send: { kind: 'action', action: 'nagMode' } },
+    { id: 'blinkOn', type: 'toggle', label: '自動方向燈', hint: '僅 NOA · 變換車道時自動打燈',
+      source: 'lite.blink.enabled', send: { kind: 'action', action: 'blinkToggle' } },
+    { id: 'blinkDelay', type: 'display', label: '變換車道打方向燈延遲', source: 'lite.blink.delayMs',
+      format: (v) => v == null ? '—' : (Number(v) / 1000).toFixed(1) + ' 秒' },
+    { id: 'dmsOn', type: 'toggle', label: '關閉駕駛人偵測', hint: '輔助駕駛啟用時遮蔽車內鏡頭監控',
+      source: 'dms.enabled', send: { kind: 'api', path: '/api/driver-monitoring/config', param: 'enabled' } },
+    { id: 'dmsDelay', type: 'number', label: '鏡頭遮蔽延遲（秒）', hint: '0 秒表示 AP 啟用後立即遮蔽',
+      source: 'dms.delaySeconds', min: 0, max: 600, defaultValue: 0,
+      send: { kind: 'api', path: '/api/driver-monitoring/config', param: 'delaySeconds' } },
+    { id: 'sruOn', type: 'toggle', label: '無限距離召喚', hint: '開啟後車輛會認為手機始終在車旁，必須全程盯著車輛',
+      source: 'ff.config.sru', send: { kind: 'action', action: 'sruToggle' } },
+    { id: 'svc', type: 'button', label: '維護模式', hint: '送出一次請求後在車載螢幕上確認',
+      send: { kind: 'action', action: 'serviceMode' } },
+  ] },
+  { tab: 'control', id: 'experimental', title: '實驗功能（需相容韌體）', controls: [
+    { id: 'fsdHide', type: 'toggle', label: '隱藏 FSD 介面', source: 'expFsd.enabled',
+      send: { kind: 'api', path: '/api/fsd-hide/update', param: 'enabled' } },
+    { id: 'fsdRewrite', type: 'toggle', label: '改寫權益等級', source: 'expFsd.rewriteGrade',
+      send: { kind: 'api', path: '/api/fsd-hide/update', param: 'rewriteGrade' } },
+    { id: 'fsdGrade', type: 'select', label: '權益等級', source: 'expFsd.grade',
+      options: [{ value: 2, label: '2 · EAP' }, { value: 3, label: '3 · FSD' }],
+      send: { kind: 'api', path: '/api/fsd-hide/update', param: 'grade', stringValue: true } },
+    { id: 'dhzOn', type: 'toggle', label: '開門自動雙黃燈', source: 'expDoor.enabled',
+      send: { kind: 'api', path: '/api/door-hazard/update', param: 'enabled' } },
+    { id: 'dhzHold', type: 'select', label: '雙黃燈開啟持續時間', source: 'expDoor.holdValue',
+      options: [{ value: '0', label: '關門即熄滅' }, { value: '2', label: '2 秒' }, { value: '5', label: '5 秒' },
+        { value: '10', label: '10 秒' }, { value: '30', label: '30 秒' }, { value: 'forever', label: '持續閃爍' }],
+      send: { kind: 'api', path: '/api/door-hazard/update', param: 'hold', stringValue: true } },
+    { id: 'beltDriver', type: 'toggle', label: '安全帶提醒抑制 · 駕駛座', source: 'expBelt.muteDriverBelt',
+      send: { kind: 'api', path: '/api/belt-mute/update', param: 'driver' } },
+    { id: 'beltPass', type: 'toggle', label: '安全帶提醒抑制 · 副駕駛座', source: 'expBelt.mutePassBelt',
+      send: { kind: 'api', path: '/api/belt-mute/update', param: 'passenger' } },
+    { id: 'beltRear', type: 'toggle', label: '安全帶提醒抑制 · 後排', source: 'expBelt.muteRearBelt',
+      send: { kind: 'api', path: '/api/belt-mute/update', param: 'rear' } },
+    { id: 'd4a', type: 'toggle', label: 'D 檔效能模式', hint: '進入 D 檔時切換效能模式',
+      source: 'ff.config.d4a', send: { kind: 'api', path: '/api/feifan/config', fixed: { id: 'd4a' }, param: 'value' } },
+    { id: 'parkBelt', type: 'toggle', label: '自動停車免安全帶', hint: '僅自動停車期間把駕駛座安全帶改成已繫',
+      source: 'parkBelt.enabled', send: { kind: 'api', path: '/api/park-belt/config', param: 'enabled' } },
+    { id: 'parkBeltState', type: 'display', label: '自動停車狀態', source: 'parkBelt',
+      format: (v) => !v ? '等待讀取' : (v.ctx ? '生效中' : '待機') + ' · 位置狀態 ' + (v.locSeen ? v.locState : '未收到') },
+  ] },
+
+  // ---------- 裝置 ----------
+  { tab: 'device', id: 'system', title: '系統 / 模組', controls: [
+    { id: 'moduleSwitch', type: 'display', label: '模組總開關', source: 'module.enabled',
+      format: (v) => v === undefined ? '讀取中' : v ? '已啟用' : '已停用 · 藍牙與診斷仍可用' },
+    { id: 'moduleToggle', type: 'button', label: '切換模組總開關', send: { kind: 'action', action: 'moduleSwitch' } },
+    { id: 'reboot', type: 'button', label: '重新啟動 P4-CAN', hint: '藍牙會短暫中斷', danger: true,
+      send: { kind: 'action', action: 'reboot' } },
+    { id: 'snapshotState', type: 'display', label: '設定快照', source: 'snapshotInfo',
+      format: (v) => !v || typeof v.size !== 'number' ? '讀取中'
+        : (v.size ? '本板快照 · ' + v.size + ' B' : '尚無快照') +
+          (v.stage === 1 ? ' · 等待下次啟動還原' : v.stage === 2 ? ' · 回復待處理' : '') },
+    { id: 'snapshotSave', type: 'button', label: '備份設定快照', send: { kind: 'action', action: 'snapshotSave' } },
+    { id: 'snapshotRestore', type: 'button', label: '還原設定快照', hint: '下次啟動生效', danger: true,
+      send: { kind: 'action', action: 'snapshotRestore' } },
+    { id: 'snapshotCancel', type: 'button', label: '取消待還原工作', send: { kind: 'action', action: 'snapshotCancel' } },
+    { id: 'snapshotCheck', type: 'button', label: '更新快照狀態', send: { kind: 'action', action: 'snapshotCheck' } },
+    { id: 'accessChange', type: 'button', label: '驗證或修改連線密碼', send: { kind: 'action', action: 'accessChange' } },
+  ] },
+  { tab: 'device', id: 'wifi', title: '板子 Wi-Fi', controls: [
+    { id: 'wifiAp', type: 'display', label: '熱點名稱', source: 'wifiStatus.ssid' },
+    { id: 'wifiIp', type: 'display', label: '熱點 IP', source: 'wifiStatus.ip' },
+    { id: 'wifiRadio', type: 'display', label: '無線功能', source: 'wifiUplink.radio',
+      format: (v) => !v ? '—' : v.pending ? '即將關閉 · ' + (v.offInSec || 0) + ' 秒' : v.on === false ? '已關閉' : '開啟' },
+    { id: 'wifiUpState', type: 'display', label: '上游中繼', source: 'wifiUplink',
+      format: (v) => !v ? '—' : !v.enabled ? '已關閉' : v.connected
+        ? '已連通 ' + (v.ssid || '') + (v.ip ? ' · ' + v.ip : '') + (v.rssi ? ' · ' + v.rssi + ' dBm' : '')
+        : '連線中 · 第 ' + (v.attempts || 0) + ' 次' + (v.error ? ' · ' + v.error : '') },
+    { id: 'wifiOn', type: 'button', label: '開啟 Wi-Fi', send: { kind: 'api', path: '/api/wifi/power', fixed: { on: 1 } } },
+    { id: 'wifiOff', type: 'button', label: '關閉 Wi-Fi', hint: '關閉後 30 秒內可撤銷',
+      send: { kind: 'api', path: '/api/wifi/power', fixed: { off: 1 } } },
+    { id: 'wifiCancel', type: 'button', label: '撤銷關閉', send: { kind: 'api', path: '/api/wifi/power', fixed: { cancel: 1 } } },
+    { id: 'wifiBootOn', type: 'toggle', label: '通電還原', hint: '重新啟動後自動開啟 Wi-Fi（需按儲存電源設定）',
+      source: 'wifiUplink.radio.bootOn', send: { kind: 'action', action: 'wifiPolicyDraft' } },
+    { id: 'wifiSleep', type: 'toggle', label: '無連線休眠', hint: '無裝置連線時自動關閉無線功能（需按儲存）',
+      source: 'wifiUplink.radio.sleepEn', send: { kind: 'action', action: 'wifiPolicyDraft' } },
+    { id: 'wifiSleepMin', type: 'select', label: '休眠等待', source: 'wifiUplink.radio.sleepMin',
+      options: [1, 2, 3, 5, 10, 15, 30, 60, 120].map((m) => ({ value: m, label: m + ' 分鐘' })),
+      send: { kind: 'action', action: 'wifiPolicyDraft' } },
+    { id: 'wifiPolicySave', type: 'button', label: '儲存電源設定', send: { kind: 'action', action: 'wifiPolicySave' } },
+  ] },
+  { tab: 'device', id: 's3xy', title: '板子藍牙（S3XY 按鍵主機）', controls: [
+    { id: 'btEnable', type: 'toggle', label: '藍牙主機', source: 'bt.bluetoothEnabled',
+      send: { kind: 'togglePath', on: '/api/s3xy/bluetooth-enable', off: '/api/s3xy/bluetooth-disable' } },
+    { id: 'btAuto', type: 'toggle', label: '自動重新連線', hint: '開機 / 中斷連線後自動重新連線已配對裝置',
+      source: 'bt.autoEnabled', send: { kind: 'togglePath', on: '/api/s3xy/auto-enable', off: '/api/s3xy/auto-disable' } },
+    { id: 'btPaired', type: 'display', label: '已配對', source: 'bt.pairedCount' },
+    { id: 'btConnected', type: 'display', label: '已連線', source: 'bt.connectedCount' },
+    { id: 'btState', type: 'display', label: '主機狀態', source: 'bt',
+      format: (v) => !v ? '—' : v.scanning ? '正在掃描裝置' : v.bluetoothEnabled ? (v.bleInitialized ? '主機已初始化' : '待初始化') : '主機已關閉' },
+  ] },
+
+  // ---------- 非凡 ----------
+  { tab: 'fflab', id: 'ffVehicle', title: '車輛狀況', controls: [
+    { id: 'ffSoc', type: 'display', label: '剩餘電量', source: 'fflab', format: (v) => ffVal(v, 'soc', 1, '%') },
+    { id: 'ffKm', type: 'display', label: '預計續航', source: 'fflab.km', format: (v) => num(v, 1, 'km') },
+    { id: 'ffFront', type: 'display', label: '前馬達功率', source: 'fflab.front', format: (v) => num(v, 2, 'kW') },
+    { id: 'ffRear', type: 'display', label: '後馬達功率', source: 'fflab.rear', format: (v) => num(v, 2, 'kW') },
+    { id: 'ffFl', type: 'display', label: '胎壓 左前', source: 'fflab.fl', format: (v) => tire(v) },
+    { id: 'ffFr', type: 'display', label: '胎壓 右前', source: 'fflab.fr', format: (v) => tire(v) },
+    { id: 'ffRl', type: 'display', label: '胎壓 左後', source: 'fflab.rl', format: (v) => tire(v) },
+    { id: 'ffRr', type: 'display', label: '胎壓 右後', source: 'fflab.rr', format: (v) => tire(v) },
+  ] },
+  { tab: 'fflab', id: 'ffBattery', title: '電池狀況', controls: [
+    { id: 'ffVolt', type: 'display', label: '電池組電壓', source: 'fflab.volt', format: (v) => num(v, 100, 'V') },
+    { id: 'ffAmp', type: 'display', label: '電池組電流', source: 'fflab.amp', format: (v) => num(v, 10, 'A') },
+    { id: 'ffTmin', type: 'display', label: '最低溫度', source: 'fflab.tmin', format: (v) => num(v, 2, '°C') },
+    { id: 'ffTmax', type: 'display', label: '最高溫度', source: 'fflab.tmax', format: (v) => num(v, 2, '°C') },
+    { id: 'ffLow', type: 'display', label: '最低電芯電壓', source: 'fflab.low', format: (v) => num(v, 1, 'mV') },
+    { id: 'ffHigh', type: 'display', label: '最高電芯電壓', source: 'fflab.high', format: (v) => num(v, 1, 'mV') },
+  ] },
+  { tab: 'fflab', id: 'ffBlind', title: '盲點氣氛燈提醒', controls: [
+    { id: 'blindOn', type: 'toggle', label: '盲點氣氛燈提醒', hint: '任一側有訊號時以琥珀色提醒，請以原車提示為準',
+      source: 'fflab.cfg', send: { kind: 'action', action: 'blindToggle' } },
+    { id: 'blindLeft', type: 'display', label: '左側', source: 'fflab.left',
+      format: (v) => ['無提示', '有目標', '警示'][v] || '—' },
+    { id: 'blindRight', type: 'display', label: '右側', source: 'fflab.right',
+      format: (v) => ['無提示', '有目標', '警示'][v] || '—' },
+  ] },
+];
+
+function canText(v, n) {
+  if (!v) return '—';
+  const name = v['can' + n + 'Name'];
+  const state = v['can' + n + 'State'];
+  const ready = !!v['can' + n + 'Ready'];
+  const online = v['can' + n + 'TrafficOnline'];
+  const seen = v['can' + n + 'TrafficSeen'];
+  const age = v['can' + n + 'TrafficAgeMs'];
+  let s = state === 2 ? 'BUS OFF' : state === 3 ? '還原中'
+    : state === 1 && ready ? '線上' : state === 1 ? 'RUNNING'
+    : state === 0 ? '停止' : ready ? '線上' : '—';
+  if (online !== undefined) s += ' · ' + (online ? '正在接收訊框' : seen ? '無資料' : '等待中');
+  if (typeof age === 'number' && age >= 0 && age < 4294967295) {
+    s += ' · ' + (age < 1000 ? age + ' ms' : (age / 1000).toFixed(1) + ' s');
+  }
+  return (name ? name + ' · ' : '') + s;
+}
+
+function packTemp(p) {
+  if (!p) return null;
+  const cands = [p.packTempC, p.avgTempC, p.temperatureC, p.tempC,
+    p.tmin != null && p.tmax != null ? (Number(p.tmin) + Number(p.tmax)) / 4 : null];
+  for (const c of cands) if (typeof c === 'number' && Number.isFinite(c)) return c;
+  return null;
+}
+
+function num(v, div, unit) {
+  return typeof v === 'number' && Number.isFinite(v) ? (v / div) + ' ' + unit : '—';
+}
+function tire(v) {
+  return typeof v === 'number' && Number.isFinite(v) ? (v / 1000).toFixed(2) + ' bar' : '—';
+}
+function ffVal(d, k, div, unit) {
+  if (!d) return '—';
+  let v = d[k];
+  if (k === 'soc' && !Number.isFinite(v) && Number.isFinite(d.socBms)) v = Math.round(d.socBms / 10);
+  return num(v, div, unit);
+}
+
+// ---- 非凡進階規則（ffrules）觸發 / 動作定義 ----
+const FF_TRIGGERS = [
+  { t: 1, n: '按鍵手勢', p: [{ k: 'p1', l: '按鍵', o: [[1, '按鍵1'], [2, '按鍵2'], [3, '按鍵3']] }, { k: 'p2', l: '手勢', o: [[1, '點一下'], [2, '連點兩下'], [3, '長按']] }] },
+  { t: 2, n: '車門開合', p: [{ k: 'p1', l: '動作', o: [[1, '開啟'], [2, '關閉']] }, { k: 'p2', l: '哪一扇門', o: [[0, '任意車門'], [1, '左前'], [2, '右前'], [3, '左後'], [4, '右後']] }] },
+  { t: 3, n: '方向燈亮起', p: [{ k: 'p1', l: '方向', o: [[1, '左側'], [2, '右側']] }] },
+  { t: 4, n: '電量低於', p: [{ k: 'p1', l: '門檻值 %', min: 5, max: 95, def: 20 }] },
+  { t: 5, n: '續航低於', p: [{ k: 'p1', l: '門檻值 km', min: 5, max: 900, def: 50 }] },
+  { t: 6, n: '電池溫度高於', p: [{ k: 'p1', l: '門檻值 ℃', min: 20, max: 80, def: 45 }] },
+  { t: 7, n: '胎壓低於', p: [{ k: 'p1', l: '門檻值 bar×100', min: 150, max: 350, def: 220 }, { k: 'p2', l: '哪個車輪', o: [[0, '任意車輪'], [1, '左前'], [2, '右前'], [3, '左後'], [4, '右後']] }] },
+  { t: 8, n: '功率達到', p: [{ k: 'p1', l: '門檻值 kW', min: 1, max: 500, def: 120 }] },
+  { t: 9, n: '檔位變為', p: [{ k: 'p1', l: '檔位', o: [[1, 'P'], [2, 'R'], [3, 'N'], [4, 'D']] }] },
+  { t: 10, n: '通電後幾分鐘', p: [{ k: 'p1', l: '分鐘', min: 1, max: 1440, def: 10 }] },
+  { t: 11, n: '每隔幾分鐘', p: [{ k: 'p1', l: '分鐘', min: 1, max: 720, def: 60 }] },
+  { t: 12, n: '充電電流', p: [{ k: 'p1', l: '門檻值 A', min: 2, max: 60, def: 8 }, { k: 'p2', l: '時刻', o: [[1, '開始充電'], [2, '結束充電']] }] },
+];
+const FF_ACTIONS = [
+  { a: 1, n: '紀錄最近事件', p: [] },
+  { a: 2, n: '頁內提醒', p: [{ k: 'v1', l: '文字', o: [[1, '電量偏低，請注意充電'], [2, '電池溫度偏高'], [3, '胎壓偏低'], [4, '已切換氣氛燈'], [5, '已還原氣氛燈'], [6, '充電已開始'], [7, '充電已結束'], [8, '車輛已就位']] }] },
+  { a: 3, n: '開啟頁面', p: [{ k: 'v1', l: '頁面', o: [[1, '車輛狀況'], [2, '電池狀況'], [3, '四輪胎壓'], [4, '快捷指令']] }] },
+  { a: 4, n: '氣氛燈換色', p: [{ k: 'v1', l: '顏色', o: AMB_COLORS.map((n, i) => [i + 1, n]) }, { k: 'v2', l: '保持秒數（0 不還原）', min: 0, max: 600, def: 30 }] },
+  { a: 5, n: '氣氛燈還原', p: [] },
+  { a: 6, n: '電池預熱開啟', p: [] },
+  { a: 7, n: '電池預熱關閉', p: [] },
+  { a: 8, n: '模組動作', p: [{ k: 'v1', l: '動作碼 0-255', min: 0, max: 255, def: 0 }, { k: 'v2', l: '通道', o: [[1, '車身'], [2, '按鍵']] }] },
+  { a: 9, n: '延遲（秒）', p: [{ k: 'v1', l: '秒', min: 1, max: 60, def: 3 }] },
+  { a: 10, n: '暫停全部規則', p: [{ k: 'v1', l: '分鐘', min: 1, max: 120, def: 10 }] },
+];
+const FF_PRESETS = [
+  { n: '開門迎賓燈：任一門開啟 → 暖橙色氣氛燈 30 秒', r: { trig: 2, p1: 1, p2: 0, acts: [{ a: 4, v1: 6, v2: 30 }, { a: 2, v1: 8, v2: 0 }] } },
+  { n: '盲點提示：方向燈亮 → 琥珀色氣氛燈 8 秒 + 提醒', r: { trig: 3, p1: 1, p2: 0, acts: [{ a: 4, v1: 6, v2: 8 }, { a: 2, v1: 4, v2: 0 }] } },
+  { n: '低電量提醒：電量低於 20% → 提醒 + 紀錄', r: { trig: 4, p1: 20, p2: 0, acts: [{ a: 2, v1: 1, v2: 0 }, { a: 1, v1: 0, v2: 0 }] } },
+  { n: '高溫提醒：電池溫度高於 45℃ → 提醒 + 紀錄', r: { trig: 6, p1: 45, p2: 0, acts: [{ a: 2, v1: 2, v2: 0 }, { a: 1, v1: 0, v2: 0 }] } },
+  { n: '快捷查看車況：按鍵1連點兩下 → 開啟車輛頁', r: { trig: 1, p1: 1, p2: 2, acts: [{ a: 3, v1: 1, v2: 0 }] } },
+  { n: '一鍵靜音：長按按鍵 3 → 暫停全部規則 10 分鐘', r: { trig: 1, p1: 3, p2: 3, acts: [{ a: 3, v1: 4, v2: 0 }, { a: 10, v1: 10, v2: 0 }] } },
+  { n: '離車查看電量：檔位變 P → 紀錄一次', r: { trig: 9, p1: 1, p2: 0, acts: [{ a: 1, v1: 0, v2: 0 }] } },
+];
+
+function parseRules(s) {
+  const out = [];
+  for (const part of String(s || '').split(';')) {
+    if (!part) continue;
+    const f = part.split(',');
+    if (f.length < 7) continue;
+    const r = { en: +f[0], trig: +f[1], p1: +f[2], p2: +f[3], cool: +f[4], maxh: +f[5], acts: [] };
+    for (const a of f.slice(6).join(',').split('~')) {
+      const qq = a.split(':');
+      if (qq[0]) r.acts.push({ a: +qq[0], v1: +(qq[1] || 0), v2: +(qq[2] || 0) });
+    }
+    out.push(r);
+  }
+  return out;
+}
+function serializeRules(rs) {
+  return rs.map((r) => [r.en, r.trig, r.p1, r.p2, r.cool, r.maxh,
+    r.acts.map((a) => a.a + ':' + a.v1 + ':' + a.v2).join('~')].join(',')).join(';');
+}
+function triggerDesc(r) {
+  const t = FF_TRIGGERS.find((x) => x.t === r.trig);
+  return t ? t.n + '（' + r.p1 + (r.p2 ? '/' + r.p2 : '') + '）' : '未知觸發';
+}
+function actionDesc(a) {
+  const d = FF_ACTIONS.find((x) => x.a === a.a);
+  return d ? d.n : '動作 ' + a.a;
+}
+
+// 非凡簡單快捷指令（fflab cfg 字串：首字元盲點開關，其後每 2 字元 事件字母+動作數字）
+const FF_EVENTS = ['左前門開啟', '左前門關閉', '右前門開啟', '右前門關閉',
+  '左後門開啟', '左後門關閉', '右後門開啟', '右後門關閉',
+  '按鍵 1 · 點一下', '按鍵 1 · 連點兩下', '按鍵 1 · 長按',
+  '按鍵 2 · 點一下', '按鍵 2 · 連點兩下', '按鍵 2 · 長按',
+  '按鍵 3 · 點一下', '按鍵 3 · 連點兩下', '按鍵 3 · 長按',
+  '左側盲點出現提醒', '右側盲點出現提醒'];
+const FF_SIMPLE_ACTIONS = ['', '紀錄最近事件', '查看電池狀況', '查看車輛狀況',
+  '顯示頁內提醒', '查看盲點狀態', '查看遙控器', '查看快捷指令', '查看四輪胎壓'];
+
+// 座椅
+const SEAT_MASK = {
+  left: { trackF: 4, trackB: 8, backF: 128, backB: 64, tiltUp: 1024, tiltDown: 2048, liftUp: 16384, liftDown: 32768 },
+  right: { trackF: 1, trackB: 2, backF: 32, backB: 16, tiltUp: 256, tiltDown: 512, liftUp: 4096, liftDown: 8192 },
+};
+const SEAT_AXES = [
+  { axis: 'trackF', label: '前移' }, { axis: 'trackB', label: '後移' },
+  { axis: 'liftUp', label: '升高' }, { axis: 'liftDown', label: '降低' },
+  { axis: 'backF', label: '靠背直立' }, { axis: 'backB', label: '靠背後傾' },
+  { axis: 'tiltUp', label: '坐墊前端上翹' }, { axis: 'tiltDown', label: '坐墊前端下傾' },
+];
+const LUMBAR_MASK = {
+  L: [65536, 131072, 2097152, 1048576],
+  R: [262144, 524288, 8388608, 4194304],
+};
+const LUMBAR_AXES = ['向上', '向下', '前凸', '後收'];
+const MASSAGE_MODES = ['關閉', '前後深壓', '上下波浪', '十字揉捏', '定點脈動', '對角揉捏'];
+
+// 虛擬按鍵
+const BUTTON_ACTIONS = {
+  none: '無操作', refresh: '更新裝置狀態', ambient: '切換氣氛燈閃爍',
+  preheat: '切換電池預熱', 'preheat-on': '開啟電池預熱', 'preheat-off': '關閉電池預熱',
+  left: '左方向燈', right: '右方向燈',
+};
+
+window.P4Features = {
+  SECTIONS: SECTIONS,
+  buildRequest: buildRequest,
+  extractValue: extractValue,
+  formatDisplay: formatDisplay,
+  getPath: getPath,
+  truthy: truthy,
+  FF_TRIGGERS: FF_TRIGGERS,
+  FF_ACTIONS: FF_ACTIONS,
+  FF_PRESETS: FF_PRESETS,
+  FF_EVENTS: FF_EVENTS,
+  FF_SIMPLE_ACTIONS: FF_SIMPLE_ACTIONS,
+  parseRules: parseRules,
+  serializeRules: serializeRules,
+  triggerDesc: triggerDesc,
+  actionDesc: actionDesc,
+  SEAT_MASK: SEAT_MASK,
+  SEAT_AXES: SEAT_AXES,
+  LUMBAR_MASK: LUMBAR_MASK,
+  LUMBAR_AXES: LUMBAR_AXES,
+  MASSAGE_MODES: MASSAGE_MODES,
+  BUTTON_ACTIONS: BUTTON_ACTIONS,
+  AMB_COLORS: AMB_COLORS,
+};
+
+</script>
+<script>
+/* P4-CAN 自製介面（Apple 風格）— 功能邏輯
+   傳輸層沿用 Web Bluetooth shim（window.__p4Bridge），
+   功能表沿用小程序版盤點的 feature-config（window.P4Features）。 */
+'use strict';
+(function () {
+  const F = (typeof window !== 'undefined' && window.P4Features) ||
+    (typeof require === 'function' ? require('../../wechat-miniprogram/utils/feature-config') : null);
+
+  // ---- 純函式（Node 測試用）----
+  function ffSimplePairs(cfg) {
+    const pairs = String(cfg || '').slice(1).match(/../g) || [];
+    return pairs.map((pair, i) => ({
+      index: i, pair: pair,
+      text: (F.FF_EVENTS[pair.charCodeAt(0) - 65] || '?') + ' → ' +
+        (F.FF_SIMPLE_ACTIONS[Number(pair[1])] || '?'),
+    })).filter((r) => r.text.indexOf('?') < 0);
+  }
+  function ffSimpleNext(cfg, eventIndex, actionIndex) {
+    cfg = cfg || '0';
+    const pair = String.fromCharCode(65 + eventIndex) + (actionIndex + 1);
+    return cfg.replace(new RegExp(pair[0] + '[1-8]'), '') + pair;
+  }
+  function validSsid(s) { s = String(s || '').trim(); return s.length >= 1 && s.length <= 32; }
+  function validPass(p) { p = String(p || ''); return p.length === 0 || (p.length >= 8 && p.length <= 63); }
+  const DEFAULT_PADS = [['refresh', 'ambient', 'preheat'],
+    ['none', 'none', 'none'], ['none', 'none', 'none'], ['none', 'none', 'none']];
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = { ffSimplePairs, ffSimpleNext, validSsid, validPass, DEFAULT_PADS };
+  }
+  if (typeof document === 'undefined') return;
+
+  const TABS = [
+    { id: 'home', label: '總覽', sub: '連線狀態與快捷開關', icon: 'home' },
+    { id: 'control', label: '控制', sub: '燈光、座椅與行車功能', icon: 'sliders' },
+    { id: 'device', label: '裝置', sub: '藍牙連線、Wi-Fi 與模組', icon: 'device' },
+    { id: 'fflab', label: '非凡', sub: '車況數值與自動化規則', icon: 'spark' },
+    { id: 'maintain', label: '維護', sub: '診斷紀錄與系統資訊', icon: 'wrench' },
+  ];
+  const ICONS = {
+    home: '<path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/>',
+    sliders: '<path d="M5 7h9M18 7h1M5 12h3M12 12h7M5 17h11M20 17h-1"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="17" r="2"/>',
+    device: '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>',
+    spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
+    wrench: '<path d="M14.5 6.5a4 4 0 0 1 5.2-3.8l-2.9 2.9 1.4 2.4 3.3-.7a4 4 0 0 1-5.3 4.6L8 20a2.1 2.1 0 0 1-3-3l8.2-8.2a4 4 0 0 1 1.3-2.3z"/>',
+    bolt: '<path d="M13 2L4.5 13.5H11L9.5 22 19 9.5h-6.5z"/>',
+    lamp: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 1 3.5 10.9c-.7.5-1 1.2-1 2.1h-5c0-.9-.3-1.6-1-2.1A6 6 0 0 1 12 3z"/>',
+    seat: '<path d="M7 4v9h10l3 7"/><path d="M7 13l-2 7h13"/>',
+    wifi: '<path d="M3 10a13 13 0 0 1 18 0M6.5 13.5a8 8 0 0 1 11 0M10 17a3.5 3.5 0 0 1 4 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/>',
+    car: '<path d="M5 16l1.6-6A2 2 0 0 1 8.5 8.5h7a2 2 0 0 1 1.9 1.5L19 16"/><path d="M4 16h16v4h-2.5M4 20h2.5"/><circle cx="7.5" cy="17.5" r="1.6"/><circle cx="16.5" cy="17.5" r="1.6"/>',
+    gauge: '<path d="M4 15a8 8 0 1 1 16 0"/><path d="M12 15l4-5"/><path d="M3 19h18"/>',
+    shield: '<path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/>',
+    gear: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/>',
+    battery: '<rect x="2.5" y="8" width="17" height="8" rx="2.5"/><path d="M22 11v2"/><path d="M6 11v2M9.5 11v2"/>',
+    eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+    key: '<circle cx="8" cy="15" r="4.5"/><path d="M11.5 11.5L20 3M16.5 6.5l3 3"/>',
+    list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/>',
+  };
+  const SECTION_ICON = {
+    homeStatus: ['gauge', '#0071e3'], homeInject: ['bolt', '#ff9500'],
+    homeQuick: ['spark', '#af52de'], quick: ['bolt', '#ffcc00'],
+    lighting: ['lamp', '#ff9500'], ambient: ['lamp', '#af52de'],
+    preheat: ['battery', '#34c759'], features: ['car', '#0071e3'],
+    adv: ['shield', '#5856d6'], experimental: ['spark', '#ff2d55'],
+    system: ['gear', '#8e8e93'], wifi: ['wifi', '#0071e3'],
+    s3xy: ['key', '#30b0c7'], ffVehicle: ['car', '#34c759'],
+    ffBattery: ['battery', '#30b0c7'], ffBlind: ['eye', '#ff9500'],
+  };
+  const icon = (name) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[name] || ICONS.gear) + '</svg>';
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  const S = {
+    tab: 'home', connected: false, connecting: false, busy: false,
+    deviceName: '', message: '尚未連線。到「裝置」分頁掃描 P4-CAN。',
+    store: {}, wifiDraft: {}, tokenKey: null,
+    seatSide: 'right', seatHint: '按住方向鍵移動，放開即停。',
+    lumbarSide: 'L', massageIndex: 0,
+    mappings: JSON.parse(JSON.stringify(DEFAULT_PADS)),
+    ffCfg: '', ffLast: '', ffPeers: [], ffLearning: false,
+    ffEventIndex: 0, ffActionIndex: 0,
+    rulesData: [], rulesState: '讀取中…', rulesLog: [],
+    trigIndex: 0, actIndex: 0, draftT: {}, draftA: {}, seq: [],
+    ruleCool: 5, ruleMaxh: 30,
+    rebootText: '', lastRunText: '', rawText: '',
+    doorChecks: [false, false, false, false],
+    passwordMode: 'login',
+  };
+  try {
+    const saved = JSON.parse(localStorage.getItem('p4can-button-mappings') || 'null');
+    if (Array.isArray(saved) && saved.length === 4) S.mappings = saved;
+  } catch (e) { /* ignore */ }
+
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const bridge = () => window.__p4Bridge;
+  let toastTimer = 0;
+  function toast(msg) {
+    const t = $('#toast');
+    t.textContent = String(msg).slice(0, 60);
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
+  }
+  function confirmBox(title, body) {
+    return new Promise((resolve) => {
+      $('#confirmTitle').textContent = title;
+      $('#confirmBody').textContent = body;
+      const ov = $('#confirmOverlay');
+      ov.classList.add('show');
+      const done = (v) => { ov.classList.remove('show'); resolve(v); };
+      $('#confirmYes').onclick = () => done(true);
+      $('#confirmNo').onclick = () => done(false);
+    });
+  }
+
+  // ---- 傳輸（沿用 shim bridge）----
+  async function raw(path, method, body) {
+    return bridge().postMessage({ path: path, method: method || 'GET', body: body || '' });
+  }
+  async function api(path, method, body) {
+    const r = await raw('/b' + path, method, body);
+    if (r && r.error === 'auth-required') { showPassword('login'); throw new Error('auth-required'); }
+    if (r && r.ok === false) throw new Error(r.error || '操作失敗');
+    return r;
+  }
+  async function apiQuiet(path) { try { return await api(path); } catch (e) { return null; } }
+  async function setCmd(values) {
+    const line = 'set ' + Object.keys(values).map((k) => k + '=' + values[k]).join(' ');
+    const r = await raw('/api/cmd', 'POST', JSON.stringify({ line: line }));
+    if (r && r.status) S.store.status = r.status;
+    return r;
+  }
+  async function st() {
+    const r = await raw('/api/cmd', 'POST', JSON.stringify({ line: 'st' }));
+    if (r && r.status) S.store.status = r.status;
+    return r;
+  }
+
+  // ---- 通用控制項渲染 ----
+  function controlValue(c) {
+    if (c.id === 'blindOn') return (S.ffCfg || '0').charAt(0) === '1';
+    if (c.id === 'wifiBootOn' && S.wifiDraft.bootOn !== undefined) return S.wifiDraft.bootOn;
+    if (c.id === 'wifiSleep' && S.wifiDraft.sleepEn !== undefined) return S.wifiDraft.sleepEn;
+    if (c.id === 'wifiSleepMin' && S.wifiDraft.sleepMin !== undefined) {
+      const i = c.options.findIndex((o) => o.value === S.wifiDraft.sleepMin);
+      return i >= 0 ? i : F.extractValue(c, S.store);
+    }
+    return F.extractValue(c, S.store);
+  }
+  function rowHtml(sec, c) {
+    const [ic, color] = SECTION_ICON[sec.id] || ['gear', '#8e8e93'];
+    const head = '<span class="icon" style="background:' + color + '">' + icon(ic) + '</span>' +
+      '<span class="main"><span class="label">' + esc(c.label) + '</span>' +
+      (c.hint ? '<span class="hint" style="display:block">' + esc(c.hint) + '</span>' : '') + '</span>';
+    const dis = S.connected && !S.busy ? '' : ' disabled';
+    const data = ' data-section="' + sec.id + '" data-id="' + c.id + '"';
+    if (c.type === 'display') {
+      return '<div class="row">' + head + '<span class="value">' +
+        esc(F.formatDisplay(c, S.store)) + '</span></div>';
+    }
+    if (c.type === 'toggle') {
+      return '<label class="row">' + head + '<span class="switch">' +
+        '<input type="checkbox" class="ctl" data-kind="toggle"' + data + dis +
+        (controlValue(c) ? ' checked' : '') + '><span class="track"></span></span></label>';
+    }
+    if (c.type === 'select') {
+      const idx = controlValue(c);
+      return '<div class="row">' + head + '<select class="ctl" data-kind="select"' + data + dis + '>' +
+        c.options.map((o, i) => '<option value="' + i + '"' + (i === idx ? ' selected' : '') +
+          '>' + esc(o.label) + '</option>').join('') + '</select></div>';
+    }
+    if (c.type === 'number') {
+      return '<div class="row">' + head + '<input class="num ctl" type="number" data-kind="number"' +
+        data + dis + ' min="' + (c.min != null ? c.min : '') + '" max="' + (c.max != null ? c.max : '') +
+        '" value="' + controlValue(c) + '"></div>';
+    }
+    if (c.type === 'slider') {
+      const v = controlValue(c);
+      return '<div class="row slider-row">' + head +
+        '<span class="slider-wrap"><input type="range" class="ctl" data-kind="slider"' + data + dis +
+        ' min="' + c.min + '" max="' + c.max + '" step="' + (c.step || 1) + '" value="' + v + '">' +
+        '<output>' + v + '</output></span></div>';
+    }
+    if (c.type === 'button') {
+      return '<div class="row">' + head + '<button type="button" class="link ctl-btn' +
+        (c.danger ? ' danger' : '') + '"' + data + dis + '>執行</button>' +
+        '<span class="chev">›</span></div>';
+    }
+    return '';
+  }
+  // 並排磚塊（照原廠擺法）：狀態/數值格、快捷開關格多欄並列
+  function statTileHtml(c) {
+    return '<div class="stat"><span class="k">' + esc(c.label) + '</span>' +
+      '<span class="v">' + esc(F.formatDisplay(c, S.store)) + '</span>' +
+      (c.hint ? '<span class="h">' + esc(c.hint) + '</span>' : '') + '</div>';
+  }
+  function toggleTileHtml(sec, c) {
+    const dis = S.connected && !S.busy ? '' : ' disabled';
+    return '<label class="ttile"><span class="tlabel">' + esc(c.label) + '</span>' +
+      (c.hint ? '<span class="thint">' + esc(c.hint) + '</span>' : '') +
+      '<span class="switch"><input type="checkbox" class="ctl" data-kind="toggle"' +
+      ' data-section="' + sec.id + '" data-id="' + c.id + '"' + dis +
+      (controlValue(c) ? ' checked' : '') + '><span class="track"></span></span></label>';
+  }
+  const TOGGLE_TILE_SECTIONS = { homeQuick: 1, quick: 1, features: 1 };
+  const TOGGLE_TILE_IDS = { beltDriver: 1, beltPass: 1, beltRear: 1 };
+  function statCols(sec, run) {
+    if (sec.id === 'ffVehicle' || sec.id === 'ffBattery' || sec.id === 'homeInject') return 2;
+    if (run.length === 3) return 3;
+    if (run.length >= 6) return 3;
+    return 2;
+  }
+  function controlsHtml(items) {
+    let html = '';
+    for (let i = 0; i < items.length;) {
+      const { sec, c } = items[i];
+      if (c.type === 'display') {
+        const run = [];
+        while (i < items.length && items[i].c.type === 'display') run.push(items[i++]);
+        if (run.length === 1) { html += rowHtml(run[0].sec, run[0].c); continue; }
+        html += '<div class="statgrid cols' + statCols(sec, run) + '">' +
+          run.map((x) => statTileHtml(x.c)).join('') + '</div>';
+        continue;
+      }
+      if (c.type === 'toggle' && (TOGGLE_TILE_SECTIONS[sec.id] || TOGGLE_TILE_IDS[c.id])) {
+        const run = [];
+        while (i < items.length && items[i].c.type === 'toggle' &&
+          (TOGGLE_TILE_SECTIONS[items[i].sec.id] || TOGGLE_TILE_IDS[items[i].c.id])) {
+          run.push(items[i++]);
+        }
+        html += '<div class="togglegrid">' +
+          run.map((x) => toggleTileHtml(x.sec, x.c)).join('') + '</div>';
+        continue;
+      }
+      html += rowHtml(sec, c);
+      i++;
+    }
+    return html;
+  }
+  function sectionHtml(sec) {
+    return '<h2 class="group">' + esc(sec.title) + '</h2><div class="card">' +
+      controlsHtml(sec.controls.map((c) => ({ sec, c }))) + '</div>';
+  }
+  // 照原廠排列：以控制項 id 指定順序，可跨區塊合併（如燈光含方向燈氣氛燈）
+  const ctlIndex = {};
+  for (const sec of F.SECTIONS) for (const c of sec.controls) ctlIndex[c.id] = { sec, c };
+  function groupHtml(title, ids) {
+    return '<h2 class="group">' + esc(title) + '</h2><div class="card">' +
+      controlsHtml(ids.map((id) => ctlIndex[id])) + '</div>';
+  }
+  // 指定每排的狀態格（例如 CAN 1/2/3 同一排）
+  function statRowsHtml(title, rows) {
+    return '<h2 class="group">' + esc(title) + '</h2><div class="card">' +
+      rows.map((ids) => '<div class="statgrid cols' + ids.length + '">' +
+        ids.map((id) => statTileHtml(ctlIndex[id].c)).join('') + '</div>').join('') + '</div>';
+  }
+  function secHtml(id) { return sectionHtml(F.SECTIONS.find((x) => x.id === id)); }
+
+  // ---- 自訂區塊 ----
+  function heroHtml() {
+    const fw = S.store.status && S.store.status.fw;
+    return '<section class="hero"><div class="status"><span class="dot' +
+      (S.connected ? ' on' : '') + '"></span>' +
+      (S.connected ? '已連線' + (fw ? ' · 韌體 ' + esc(fw) : '') : S.connecting ? '連線中…' : '未連線') +
+      '</div><h2>' + esc(S.connected ? (S.deviceName || 'P4-CAN') : 'P4-CAN 車控台') + '</h2>' +
+      '<p>' + esc(S.message) + '</p><div class="btnrow">' +
+      (S.connected
+        ? '<button class="btn primary" id="btnRefresh">更新狀態</button>' +
+          '<button class="btn ghost" id="btnDisconnect">中斷連線</button>'
+        : '<button class="btn primary" id="btnScan"' + (S.connecting ? ' disabled' : '') + '>' +
+          (S.connecting ? '連線中…' : '掃描裝置') + '</button>' +
+          '<button class="btn ghost" id="btnScanAll"' + (S.connecting ? ' disabled' : '') +
+          '>顯示全部裝置</button>') +
+      '</div></section>';
+  }
+  function seatHtml() {
+    const seat = S.store.ff && S.store.ff.seat;
+    const rows = [];
+    if (seat) {
+      const side = seat[S.seatSide] || {};
+      const pos = (p) => p && p.valid ? [p.track, p.back, p.lift, p.tilt].join('/') : '—';
+      rows.push(['位置 主 / 副', pos(seat.left && seat.left.pos) + ' · ' + pos(seat.right && seat.right.pos)]);
+      rows.push(['乘坐偵測 / 安全帶', seat.restraintFresh
+        ? (seat.occupied ? '有人' : '無人') + ' · ' + (seat.buckled ? '已繫安全帶' : '未繫安全帶') : '無乘坐偵測訊框']);
+      rows.push(['動作', ['閒置', '回位·有人乘坐位置', '回位·無人乘坐位置', '手動'][side.action || 0] || '—']);
+      rows.push(['記憶位置',
+        (side.occSlot && side.occSlot.valid ? '有人乘坐位置 已儲存' : '有人乘坐位置 空') + ' · ' +
+        (side.unoccSlot && side.unoccSlot.valid ? '無人乘坐位置 已儲存' : '無人乘坐位置 空')]);
+    }
+    const dis = S.connected ? '' : ' disabled';
+    return '<h2 class="group">座椅控制</h2><div class="card"><div style="padding:14px 16px 4px">' +
+      '<div class="segmented"><button data-seat-side="left" class="' +
+      (S.seatSide === 'left' ? 'active' : '') + '">駕駛座</button>' +
+      '<button data-seat-side="right" class="' + (S.seatSide === 'right' ? 'active' : '') +
+      '">副駕駛座</button></div></div>' +
+      '<div class="grid four">' + F.SEAT_AXES.map((a) =>
+        '<button class="tile seat-hold" data-axis="' + a.axis + '"' + dis + '>' + a.label + '</button>').join('') +
+      '</div>' +
+      '<div class="grid seat-acts" style="padding-top:0">' +
+      '<button class="btn plain small seat-act" data-act="save" data-slot="occ"' + dis + '>儲存有人乘坐位置</button>' +
+      '<button class="btn plain small seat-act" data-act="save" data-slot="unocc"' + dis + '>儲存無人乘坐位置</button>' +
+      '<button class="btn plain small seat-act" data-act="recall" data-slot="occ"' + dis + '>回到有人乘坐位置</button>' +
+      '<button class="btn plain small seat-act" data-act="recall" data-slot="unocc"' + dis + '>回到無人乘坐位置</button>' +
+      '<button class="btn danger small" id="seatStop"' + dis + '>停止</button></div>' +
+      '<label class="row noicon"><span class="main"><span class="label">有人入座時自動回位</span></span>' +
+      '<span class="switch"><input type="checkbox" class="seat-config" data-id="seatAuto"' + dis +
+      (seat && seat.autoEnabled ? ' checked' : '') + '><span class="track"></span></span></label>' +
+      '<label class="row noicon"><span class="main"><span class="label">無人乘坐時自動歸位</span></span>' +
+      '<span class="switch"><input type="checkbox" class="seat-config" data-id="seatRet"' + dis +
+      (seat && seat.returnUnoccupied ? ' checked' : '') + '><span class="track"></span></span></label>' +
+      '<p class="note" style="padding:0 16px 14px;margin:0">' + esc(S.seatHint) + '</p>' +
+      (rows.length ? '<h2 class="group" style="margin-top:18px">座椅狀態與診斷</h2>' : '') +
+      rows.map((r) => '<div class="row noicon"><span class="main"><span class="label">' + esc(r[0]) +
+        '</span></span><span class="value">' + esc(r[1]) + '</span></div>').join('') +
+      '</div>';
+  }
+  function lumbarHtml() {
+    const dis = S.connected ? '' : ' disabled';
+    return '<h2 class="group">前排腰部支撐 / 座椅按摩</h2><div class="card"><div style="padding:14px 16px 4px">' +
+      '<div class="segmented"><button data-lumbar-side="L" class="' +
+      (S.lumbarSide === 'L' ? 'active' : '') + '">駕駛座</button>' +
+      '<button data-lumbar-side="R" class="' + (S.lumbarSide === 'R' ? 'active' : '') +
+      '">副駕駛座</button></div></div>' +
+      '<div class="grid">' + F.LUMBAR_AXES.map((label, i) =>
+        '<button class="tile lumbar-hold" data-index="' + i + '"' + dis + '>' + label + '</button>').join('') +
+      '</div><div class="row noicon"><span class="main"><span class="label">按摩模式</span></span>' +
+      '<select id="massageSel"' + dis + '>' + F.MASSAGE_MODES.map((m, i) =>
+        '<option value="' + i + '"' + (i === S.massageIndex ? ' selected' : '') + '>' + m + '</option>').join('') +
+      '</select></div></div>';
+  }
+  function doorHtml() {
+    const names = ['左前門', '右前門', '左後門', '右後門'];
+    return '<h2 class="group">開門雙黃燈觸發車門</h2><div class="card"><div class="doorgrid">' +
+      names.map((n, i) => '<label class="doortile"><input type="checkbox" class="door-check" data-index="' +
+        i + '"' + (S.doorChecks[i] ? ' checked' : '') + (S.connected ? '' : ' disabled') + '>' + n + '</label>').join('') +
+      '</div></div>';
+  }
+  function padsHtml() {
+    const keys = Object.keys(F.BUTTON_ACTIONS);
+    const gestures = ['點一下', '連點兩下', '長按'];
+    return '<h2 class="group">虛擬按鍵</h2><div class="grid">' +
+      S.mappings.map((m, i) => '<div class="tile pad" data-pad="' + i + '" role="button" tabindex="0">' +
+        '<div class="name">按鍵 0' + (i + 1) + '</div><small>' + esc(F.BUTTON_ACTIONS[m[0]]) +
+        ' · 連點兩下 ' + esc(F.BUTTON_ACTIONS[m[1]]) + ' · 長按 ' + esc(F.BUTTON_ACTIONS[m[2]]) + '</small>' +
+        gestures.map((g, gi) => '<div class="gesture">' + g + '</div>' +
+          '<select class="pad-map" data-pad="' + i + '" data-gesture="' + gi + '">' +
+          keys.map((k) => '<option value="' + k + '"' + (k === m[gi] ? ' selected' : '') + '>' +
+            esc(F.BUTTON_ACTIONS[k]) + '</option>').join('') + '</select>').join('') +
+        '</div>').join('') + '</div>' +
+      '<p class="note">點按鍵卡片執行對應動作；對應關係存在這台裝置的瀏覽器裡。</p>';
+  }
+  function wifiFormHtml() {
+    const dis = S.connected ? '' : ' disabled';
+    return '<h2 class="group">Wi-Fi 設定表單</h2><div class="card"><div class="form">' +
+      '<div class="field"><label>板子熱點名稱</label><input type="text" id="wifiSsid" maxlength="32" placeholder="P4-CAN"></div>' +
+      '<div class="field"><label>熱點密碼（8–63 字元，可留空不改）</label><input type="password" id="wifiPass" autocomplete="new-password"></div>' +
+      '<button class="btn primary" id="wifiApply"' + dis + '>儲存熱點設定</button>' +
+      '<div class="field"><label>上游中繼 SSID</label><input type="text" id="upSsid" maxlength="32" value="' +
+      esc((S.store.wifiUplink && S.store.wifiUplink.ssid) || '') + '"></div>' +
+      '<div class="field"><label>上游中繼密碼</label><input type="password" id="upPass" autocomplete="off"></div>' +
+      '<div class="btnrow"><button class="btn plain" id="wifiJoin"' + dis + '>連接中繼</button>' +
+      '<button class="btn danger" id="wifiUplinkOff"' + dis + '>停止中繼</button></div>' +
+      '</div></div>';
+  }
+  function ffSimpleHtml() {
+    const rows = ffSimplePairs(S.ffCfg);
+    const dis = S.connected ? '' : ' disabled';
+    return '<h2 class="group">簡單快捷指令</h2><div class="card">' +
+      (rows.length ? rows.map((r) => '<div class="listitem"><div class="title">' + esc(r.text) +
+        '</div><div class="actions"><button class="btn danger small ff-simple-del" data-pair="' +
+        r.pair + '"' + dis + '>刪除</button></div></div>').join('')
+        : '<div class="empty">尚無簡單指令</div>') +
+      '<div class="form"><div class="field"><label>事件</label><select id="ffEventSel">' +
+      F.FF_EVENTS.map((e, i) => '<option value="' + i + '"' + (i === S.ffEventIndex ? ' selected' : '') +
+        '>' + esc(e) + '</option>').join('') + '</select></div>' +
+      '<div class="field"><label>動作</label><select id="ffActionSel">' +
+      F.FF_SIMPLE_ACTIONS.slice(1).map((a, i) => '<option value="' + i + '"' +
+        (i === S.ffActionIndex ? ' selected' : '') + '>' + esc(a) + '</option>').join('') + '</select></div>' +
+      '<button class="btn primary" id="ffSimpleSave"' + dis + '>儲存指令</button>' +
+      '<p class="note" style="margin:0">' + esc(S.ffLast || '尚無觸發紀錄') + '</p></div></div>';
+  }
+  function paramFieldsHtml(group, desc, draft) {
+    return desc.p.map((p) => {
+      if (p.o) {
+        return '<div class="field"><label>' + esc(p.l) + '</label>' +
+          '<select class="rule-param" data-group="' + group + '" data-key="' + p.k + '">' +
+          p.o.map((o) => '<option value="' + o[0] + '"' +
+            (String(draft[p.k]) === String(o[0]) ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('') +
+          '</select></div>';
+      }
+      return '<div class="field"><label>' + esc(p.l) + '（' + p.min + '–' + p.max + '）</label>' +
+        '<input type="number" class="rule-param" data-group="' + group + '" data-key="' + p.k +
+        '" min="' + p.min + '" max="' + p.max + '" value="' + (draft[p.k] != null ? draft[p.k] : p.def) + '"></div>';
+    }).join('');
+  }
+  function ffRulesHtml() {
+    const dis = S.connected ? '' : ' disabled';
+    const trig = F.FF_TRIGGERS[S.trigIndex];
+    const act = F.FF_ACTIONS[S.actIndex];
+    return '<h2 class="group">進階規則</h2><div class="card">' +
+      '<div class="listitem"><div class="sub">' + esc(S.rulesState) + '</div>' +
+      (S.rulesLog.length ? '<div class="sub">' + S.rulesLog.map(esc).join('<br>') + '</div>' : '') +
+      '<div class="actions"><button class="btn plain small" id="rulesPause"' + dis + '>暫停 10 分鐘</button>' +
+      '<button class="btn plain small" id="rulesResume"' + dis + '>還原</button></div></div>' +
+      (S.rulesData.length ? S.rulesData.map((r, i) =>
+        '<div class="listitem"><div class="title">' + (i + 1) + '. ' + esc(F.triggerDesc(r)) + '</div>' +
+        '<div class="sub">' + esc(r.acts.map(F.actionDesc).join(' → ')) +
+        ' · 冷卻 ' + (r.cool || 0) + 's · 每小時 ≤' + r.maxh + ' 次</div>' +
+        '<div class="actions"><span class="switch"><input type="checkbox" class="rule-toggle" data-index="' +
+        i + '"' + (r.en ? ' checked' : '') + dis + '><span class="track"></span></span>' +
+        '<button class="btn danger small rule-del" data-index="' + i + '"' + dis + '>刪除</button></div></div>').join('')
+        : '<div class="empty">尚無規則</div>') +
+      '</div><h2 class="group">新增規則</h2><div class="card"><div class="form">' +
+      '<div class="field"><label>觸發條件</label><select id="trigSel">' +
+      F.FF_TRIGGERS.map((t, i) => '<option value="' + i + '"' + (i === S.trigIndex ? ' selected' : '') +
+        '>' + esc(t.n) + '</option>').join('') + '</select></div>' +
+      paramFieldsHtml('trig', trig, S.draftT) +
+      '<div class="field"><label>動作</label><select id="actSel">' +
+      F.FF_ACTIONS.map((a, i) => '<option value="' + i + '"' + (i === S.actIndex ? ' selected' : '') +
+        '>' + esc(a.n) + '</option>').join('') + '</select></div>' +
+      paramFieldsHtml('act', act, S.draftA) +
+      '<button class="btn plain" id="seqAdd">加入動作序列</button>' +
+      (S.seq.length ? '<div>' + S.seq.map((a, i) =>
+        '<div class="listitem"><div class="title">' + (i + 1) + '. ' + esc(F.actionDesc(a)) + '</div>' +
+        '<div class="actions"><button class="btn danger small seq-del" data-index="' + i + '">移除</button></div></div>').join('') + '</div>' : '') +
+      '<div class="field"><label>冷卻秒數</label><input type="number" id="ruleCool" min="0" max="3600" value="' + S.ruleCool + '"></div>' +
+      '<div class="field"><label>每小時上限次數</label><input type="number" id="ruleMaxh" min="1" max="999" value="' + S.ruleMaxh + '"></div>' +
+      '<button class="btn primary" id="ruleCreate"' + dis + '>建立規則（預設關閉）</button>' +
+      '</div></div><h2 class="group">推薦設定</h2><div class="card">' +
+      F.FF_PRESETS.map((p, i) => '<div class="listitem"><div class="title">' + esc(p.n) + '</div>' +
+        '<div class="actions"><button class="btn plain small rule-preset" data-index="' + i + '"' + dis +
+        '>加入</button></div></div>').join('') + '</div>';
+  }
+  function ffPeersHtml() {
+    const dis = S.connected ? '' : ' disabled';
+    return '<h2 class="group">藍牙遙控器</h2><div class="card">' +
+      (S.ffPeers.length ? S.ffPeers.map((r) => '<div class="listitem"><div class="title">' + esc(r.text) +
+        '</div>' + (r.address ? '<div class="actions"><button class="btn plain small ff-pair" data-address="' +
+          esc(r.address) + '"' + dis + '>配對</button></div>' : '') + '</div>').join('')
+        : '<div class="empty">尚無遙控器資料，先掃描</div>') +
+      '<div class="form"><div class="btnrow">' +
+      '<button class="btn plain" id="ffScanPeers"' + dis + '>掃描遙控器</button>' +
+      '<button class="btn plain" id="ffLearn"' + dis + '>' +
+      (S.ffLearning ? '停止配對學習' : '開始配對學習') + '</button></div></div></div>';
+  }
+  function maintainHtml() {
+    const diag = window.__p4BleDiag ? window.__p4BleDiag() : '';
+    const dis = S.connected ? '' : ' disabled';
+    return '<h2 class="group">診斷紀錄</h2><div class="card">' +
+      '<pre class="raw" id="diagPre">' + esc(diag) + '</pre>' +
+      '<div class="form"><div class="btnrow">' +
+      '<button class="btn primary" id="copyDiag">複製診斷紀錄</button>' +
+      '<button class="btn plain" id="clearDiag">清除</button></div>' +
+      '<p class="note" style="margin:0">密碼與 token 已自動遮蔽，可以放心貼給別人看。</p></div></div>' +
+      '<h2 class="group">系統紀錄</h2><div class="card">' +
+      '<div class="listitem"><div class="title">重新啟動紀錄</div><pre class="raw" style="padding:8px 0 0">' +
+      esc(S.rebootText || '尚未讀取') + '</pre></div>' +
+      '<div class="listitem"><div class="title">上次運作紀錄</div><pre class="raw" style="padding:8px 0 0">' +
+      esc(S.lastRunText || '尚未讀取') + '</pre></div>' +
+      '<div class="form"><div class="btnrow">' +
+      '<button class="btn plain" id="loadRaw"' + dis + '>讀取原始快照 JSON</button>' +
+      '<button class="btn plain" id="loadBootCsv"' + dis + '>複製啟動取樣 CSV</button></div>' +
+      (S.rawText ? '<pre class="raw" style="padding:0">' + esc(S.rawText) + '</pre>' : '') +
+      '</div></div>' +
+      '<div class="safety">車輛控制功能請在停車、安全的狀態下使用，使用者自負風險。<br>' +
+      '本介面為自製版本，與原廠無關。</div>';
+  }
+
+  function render() {
+    for (const t of TABS) {
+      const page = $('#page-' + t.id);
+      let html = '<header class="page"><div class="eyebrow">P4-CAN</div><h1>' + t.label +
+        '</h1><p>' + t.sub + '</p></header>';
+      // 排列照原廠：分頁內區塊與控制項先後對齊原廠，設計維持自製風格
+      if (t.id === 'home') {
+        html += heroHtml();
+        html += statRowsHtml('總覽', [['fw', 'up'], ['can1', 'can2', 'can3'],
+          ['heap', 'chipTemp', 'boot']]);
+        html += secHtml('homeQuick');
+        html += secHtml('homeInject');
+      } else if (t.id === 'control') {
+        html += secHtml('quick');
+        html += groupHtml('燈光 / 爆閃', ['ltHigh', 'ltFog', 'highSec', 'highTrig', 'fogTrig',
+          'highShare', 'highHalf', 'ambientBlink', 'ambientPreset', 'ambientMode',
+          'ambientColor2', 'ambientHi', 'ambientLo', 'ambientRate', 'fogSec', 'dynamicBrakeMode']);
+        html += seatHtml();
+        html += secHtml('preheat');
+        html += secHtml('features');
+        html += groupHtml('駕駛輔助', ['nagOn', 'nagMode', 'blinkOn', 'blinkDelay',
+          'dmsOn', 'dmsDelay', 'sruOn']);
+        html += groupHtml('維護模式', ['svc']);
+        html += groupHtml('實驗功能', ['fsdHide', 'fsdRewrite', 'fsdGrade', 'dhzOn']);
+        html += doorHtml();
+        html += groupHtml('實驗功能（續）', ['dhzHold', 'beltDriver', 'beltPass', 'beltRear']);
+        html += lumbarHtml();
+        html += groupHtml('實驗功能（續）', ['d4a', 'parkBelt', 'parkBeltState']);
+        html += padsHtml();
+      } else if (t.id === 'device') {
+        html += heroHtml();
+        html += groupHtml('系統 / 維護', ['moduleSwitch', 'moduleToggle', 'reboot',
+          'snapshotState', 'snapshotSave', 'snapshotRestore', 'snapshotCheck', 'snapshotCancel']);
+        html += groupHtml('連線安全', ['accessChange']);
+        html += groupHtml('板子 Wi-Fi', ['wifiAp', 'wifiIp', 'wifiUpState', 'wifiRadio',
+          'wifiOn', 'wifiOff', 'wifiCancel']);
+        html += wifiFormHtml();
+        html += groupHtml('Wi-Fi 電源設定', ['wifiBootOn', 'wifiSleep', 'wifiSleepMin', 'wifiPolicySave']);
+        html += secHtml('s3xy');
+      } else if (t.id === 'fflab') {
+        html += secHtml('ffVehicle') + secHtml('ffBattery') + secHtml('ffBlind');
+        html += ffSimpleHtml() + ffRulesHtml() + ffPeersHtml();
+      } else if (t.id === 'maintain') {
+        html += maintainHtml();
+      }
+      page.innerHTML = html;
+      page.classList.toggle('active', S.tab === t.id);
+    }
+    document.querySelectorAll('nav.tabbar button').forEach((b) =>
+      b.classList.toggle('active', b.dataset.tab === S.tab));
+    bindDynamic();
+  }
+
+  // ---- 讀取狀態 ----
+  async function refreshTab(tab, quiet) {
+    if (!S.connected) return;
+    const jobs = { home: refreshHome, control: refreshControl, device: refreshDevice,
+      fflab: refreshFflab, maintain: refreshMaintain };
+    try { await (jobs[tab] || jobs.home)(); }
+    catch (e) { if (!quiet && e.message !== 'auth-required') toast('讀取失敗：' + e.message); }
+    render();
+  }
+  async function refreshAll() {
+    for (const t of ['home', 'control', 'device', 'fflab']) await refreshTab(t, true);
+  }
+  async function refreshFeats() {
+    const r = await apiQuiet('/api/features/status');
+    if (r) S.store.feats = r;
+  }
+  async function refreshNagBlink() {
+    const nag = await apiQuiet('/api/nag/config');
+    if (nag) S.store.nag = nag;
+    if (!S.store.lite) {
+      const lite = await apiQuiet('/api/snapshot?groups=settings-lite');
+      if (lite) S.store.lite = lite;
+    }
+  }
+  async function refreshPreheat() {
+    const r = await apiQuiet('/api/preheat/stats');
+    if (r) S.store.preheat = r;
+  }
+  async function refreshHome() {
+    await st().catch(() => {});
+    const [fast, lite, chip] = await Promise.all([
+      apiQuiet('/api/snapshot?groups=home-fast'),
+      apiQuiet('/api/snapshot?groups=settings-lite'),
+      apiQuiet('/api/system/chip-temp'),
+    ]);
+    if (fast) S.store.homeFast = fast;
+    if (lite) S.store.lite = lite;
+    if (chip) S.store.chipTemp = chip;
+    await Promise.all([refreshFeats(), refreshNagBlink(), refreshPreheat()]);
+  }
+  async function refreshControl() {
+    const [lights, ff, dms, fsd, door, belt, park] = await Promise.all([
+      apiQuiet('/api/lighting/stats'), apiQuiet('/api/feifan/status'),
+      apiQuiet('/api/driver-monitoring/config'), apiQuiet('/api/fsd-hide/stats'),
+      apiQuiet('/api/door-hazard/stats'), apiQuiet('/api/belt-mute/stats'),
+      apiQuiet('/api/park-belt/stats'),
+    ]);
+    if (lights) S.store.lights = lights;
+    if (ff) S.store.ff = ff;
+    if (dms) S.store.dms = dms;
+    if (fsd) S.store.expFsd = fsd;
+    if (door) {
+      door.holdValue = door.holdForever ? 'forever' : String(door.holdSec || 0);
+      S.store.expDoor = door;
+      S.doorChecks = [0, 1, 2, 3].map((i) => !!(door.doors & (1 << i)));
+    }
+    if (belt) S.store.expBelt = belt;
+    if (park) S.store.parkBelt = park;
+    await Promise.all([refreshFeats(), refreshNagBlink(), refreshPreheat()]);
+  }
+  async function refreshDevice() {
+    const [mod, snap, wifiStatus, wifiUp, bt] = await Promise.all([
+      apiQuiet('/api/system/module-switch'), apiQuiet('/api/ffsnapshot'),
+      apiQuiet('/api/wifi/status'), apiQuiet('/api/wifi/uplink'),
+      apiQuiet('/api/s3xy/stats'),
+    ]);
+    if (mod) S.store.module = mod;
+    if (snap) S.store.snapshotInfo = snap;
+    if (wifiStatus) S.store.wifiStatus = wifiStatus;
+    if (wifiUp) S.store.wifiUplink = wifiUp.uplink || wifiUp;
+    if (bt) S.store.bt = bt;
+  }
+  async function refreshFflab() {
+    const [lab, rules, peers] = await Promise.all([
+      apiQuiet('/api/fflab'), apiQuiet('/api/ffrules'), apiQuiet('/api/s3xy/stats'),
+    ]);
+    if (lab) {
+      S.store.fflab = lab;
+      S.ffCfg = lab.cfg || '';
+      S.ffLearning = !!lab.learning;
+      S.ffLast = lab.seq && F.FF_EVENTS[lab.event]
+        ? '最近觸發：' + F.FF_EVENTS[lab.event] + ' → ' + (F.FF_SIMPLE_ACTIONS[lab.action] || '')
+        : '尚無觸發紀錄';
+    }
+    if (rules && rules.schema === 2) {
+      S.rulesData = F.parseRules(rules.rules || '');
+      const gear = ['', 'P', 'R', 'N', 'D'][rules.gear] || '未知';
+      S.rulesState = '規則 ' + rules.n + ' 則（啟用 ' + rules.en + '）· ' +
+        (rules.paused ? '已暫停' : '運作中') + ' · 檔位 ' + gear + ' · 觸發 ' + rules.fired + ' 次';
+      S.rulesLog = (rules.log || []).map((w) => {
+        const r = S.rulesData[w.r - 1];
+        return (w.age < 60000 ? Math.round(w.age / 1000) + ' 秒前'
+          : Math.round(w.age / 60000) + ' 分鐘前') + ' · ' +
+          (r ? F.triggerDesc(r) : '觸發 #' + w.t);
+      });
+    }
+    if (peers) {
+      S.store.bt = peers;
+      const rows = [];
+      for (const v of peers.devices || []) {
+        rows.push({ text: '按鍵 ' + v.id + ' · ' + (v.name || 'S3XY') +
+          (v.connected ? ' 已連線' : ' 未連線'), address: '' });
+      }
+      for (const v of peers.scanResults || []) {
+        if (v.address && !v.registered) {
+          rows.push({ text: (v.name || '按鍵') + ' ' + v.address, address: v.address });
+        }
+      }
+      S.ffPeers = rows;
+    }
+  }
+  async function refreshMaintain() {
+    const [rec, last] = await Promise.all([
+      apiQuiet('/api/system/reboot-record'), apiQuiet('/api/system/last-run'),
+    ]);
+    S.rebootText = rec ? JSON.stringify(rec, null, 2).slice(0, 3000) : '讀不到重新啟動紀錄';
+    S.lastRunText = last ? JSON.stringify(last, null, 2).slice(0, 3000) : '讀不到上次運作紀錄';
+  }
+
+  // ---- 控制項送出 ----
+  function findControl(sectionId, controlId) {
+    const sec = F.SECTIONS.find((s) => s.id === sectionId);
+    return sec && sec.controls.find((c) => c.id === controlId);
+  }
+  async function sendControl(control, value) {
+    const req = F.buildRequest(control, value);
+    S.busy = true; render();
+    try {
+      if (req.kind === 'set') {
+        const r = await setCmd(req.values);
+        if (!r.ok) throw new Error(r.error);
+      } else if (req.kind === 'api') {
+        await api(req.path, req.method, req.body);
+      } else if (req.kind === 'action') {
+        await runAction(req.action, value, control);
+      }
+      toast(control.label + ' 已送出');
+    } catch (err) {
+      if (err.message !== 'auth-required') toast('設定失敗：' + err.message);
+    } finally {
+      S.busy = false;
+      await refreshTab(S.tab, true);
+    }
+  }
+  async function runAction(action, value, control) {
+    switch (action) {
+      case 'stopStrobe': {
+        const s = S.store.status || {};
+        const parts = {};
+        if (F.truthy(s.hs)) parts.hs = 0;
+        if (F.truthy(s.fog)) parts.fog = 0;
+        if (!Object.keys(parts).length) { toast('目前沒有閃爍的燈'); return; }
+        const r = await setCmd(parts);
+        if (!r.ok) throw new Error(r.error);
+        const back = {};
+        for (const k of Object.keys(parts)) back[k] = 1;
+        setTimeout(() => setCmd(back).catch(() => {}), 800);
+        return;
+      }
+      case 'linkedTlssc': {
+        const on = !!value;
+        if (on && !await confirmBox('TL SSC 聯動',
+          '僅適用於已被限制的車輛。確認同時開啟「受限車輛」和「TL SSC 還原」？')) return;
+        await api('/api/features/banned?enabled=' + (on ? 1 : 0), 'POST');
+        await api('/api/features/tlssc-restore?enabled=' + (on ? 1 : 0), 'POST');
+        return;
+      }
+      case 'nagToggle':
+        await api(value ? '/api/nag/update?enabled=1' : '/api/nag/update?enabled=0', 'POST')
+          .catch(async () => { await api(value ? '/api/nag/enable' : '/api/nag/disable', 'POST'); });
+        return;
+      case 'blinkToggle':
+        await api(value ? '/api/blinkA/enable' : '/api/blinkA/disable', 'POST');
+        return;
+      case 'nagMode':
+        await api('/api/nag/mode?m=' + encodeURIComponent(value), 'POST');
+        return;
+      case 'sruToggle': {
+        if (value && !await confirmBox('無限距離召喚',
+          '開啟後車輛會認為手機始終在車旁，車可能駛出你的視線。必須全程盯著車輛、隨時放開手停車。確認開啟？')) return;
+        await api('/api/feifan/config?id=sru&value=' + (value ? 1 : 0), 'POST');
+        return;
+      }
+      case 'serviceMode': {
+        if (!await confirmBox('維護模式',
+          '向車輛送出一次維護模式請求？只送出一個訊框，失敗不自動重試；送出後請在車載螢幕上確認。')) return;
+        await api('/api/feifan/action', 'POST', JSON.stringify({ id: 'q1c' }));
+        return;
+      }
+      case 'moduleSwitch': {
+        const cur = S.store.module && S.store.module.enabled;
+        const r = await api('/api/system/module-switch?enabled=' + (cur ? 0 : 1), 'POST');
+        if (r) S.store.module = r;
+        return;
+      }
+      case 'reboot':
+        await api('/api/system/reboot', 'POST');
+        S.message = '重新啟動指令已送出，藍牙會短暫中斷。';
+        return;
+      case 'snapshotSave': await api('/api/ffsnapshot?op=save', 'POST'); return;
+      case 'snapshotRestore': await api('/api/ffsnapshot?op=restore', 'POST'); return;
+      case 'snapshotCancel': await api('/api/ffsnapshot?op=cancel', 'POST'); return;
+      case 'snapshotCheck': await refreshDevice(); return;
+      case 'accessChange': showPassword('change'); return;
+      case 'wifiPolicyDraft': {
+        if (control.id === 'wifiBootOn') S.wifiDraft.bootOn = !!value;
+        else if (control.id === 'wifiSleep') S.wifiDraft.sleepEn = !!value;
+        else if (control.id === 'wifiSleepMin') S.wifiDraft.sleepMin = Number(value);
+        toast('已暫存，按「儲存電源設定」才生效');
+        return;
+      }
+      case 'wifiPolicySave': {
+        const radio = (S.store.wifiUplink && S.store.wifiUplink.radio) || {};
+        const d = Object.assign({ bootOn: radio.bootOn !== false,
+          sleepEn: !!radio.sleepEn, sleepMin: radio.sleepMin || 5 }, S.wifiDraft);
+        await api('/api/wifi/power?save=1&bootOn=' + (d.bootOn ? 1 : 0) +
+          '&sleepEn=' + (d.sleepEn ? 1 : 0) + '&sleepMin=' + d.sleepMin, 'POST');
+        S.wifiDraft = {};
+        return;
+      }
+      case 'blindToggle': {
+        const cfg = S.ffCfg || '0';
+        await api('/api/fflab?cfg=' + (value ? '1' : '0') + cfg.slice(1) +
+          '&prev=' + encodeURIComponent(cfg), 'POST');
+        return;
+      }
+      default: throw new Error('未實作動作：' + action);
+    }
+  }
+
+  // ---- 連線 ----
+  async function scanAndConnect(all) {
+    if (S.connecting || S.connected) return;
+    S.connecting = true;
+    S.message = all ? '掃描附近全部藍牙裝置中…' : '掃描 P4-CAN 中…';
+    render();
+    try {
+      const scan = await raw(all ? '/api/scan?all=1' : '/api/scan?timeout=8');
+      if (!scan.ok) throw new Error(scan.error || '掃描失敗');
+      S.deviceName = (scan.devices && scan.devices[0] && scan.devices[0].name) || 'P4-CAN';
+      S.message = '連線 ' + S.deviceName + ' 中…';
+      render();
+      const r = await raw('/api/connect', 'POST');
+      if (!r.ok) throw new Error(r.error || '連線失敗');
+      S.connected = true;
+      S.message = '已連線。';
+      await checkAccess();
+      await refreshAll();
+    } catch (e) {
+      S.connected = false;
+      S.message = '連線失敗：' + e.message +
+        '。確認車子已喚醒、板子有電、原廠 App 已關閉；掃不到改按「顯示全部裝置」。';
+    } finally {
+      S.connecting = false;
+      render();
+    }
+  }
+  async function disconnect() {
+    await raw('/api/disconnect', 'POST').catch(() => {});
+    S.connected = false;
+    S.message = '已中斷連線。';
+    render();
+  }
+
+  // ---- 板子密碼 ----
+  function showPassword(mode) {
+    S.passwordMode = mode;
+    $('#pwTitle').textContent = mode === 'change' ? '修改連線密碼' : '輸入連線密碼';
+    $('#pwBody').textContent = mode === 'change'
+      ? '輸入目前密碼與新密碼。' : '這台板子有設定連線密碼，輸入後才能操作。';
+    $('#pwNewField').style.display = mode === 'change' ? '' : 'none';
+    $('#pwInput').value = '';
+    $('#pwNewInput').value = '';
+    $('#pwOverlay').classList.add('show');
+    setTimeout(() => $('#pwInput').focus(), 60);
+  }
+  function hidePassword() { $('#pwOverlay').classList.remove('show'); }
+  async function checkAccess() {
+    try {
+      const status = await raw('/b/api/access/status', 'GET');
+      if (!status || !status.configured || status.authorized) return;
+      S.tokenKey = 'p4can-device-token-' + (status.board || 'default');
+      let token = '';
+      try { token = localStorage.getItem(S.tokenKey) || ''; } catch (e) { token = ''; }
+      if (token) {
+        const resumed = await raw('/b/api/access/resume', 'POST', token);
+        if (resumed && resumed.ok !== false && !resumed.error) {
+          S.message = '已用儲存的 token 恢復授權。';
+          return;
+        }
+      }
+      showPassword('login');
+    } catch (e) { /* 狀態讀不到就先不擋，操作時 auth-required 會再跳 */ }
+  }
+  async function submitPassword() {
+    const password = $('#pwInput').value;
+    if (!password) return;
+    let r;
+    if (S.passwordMode === 'change') {
+      const body = 'current=' + encodeURIComponent(password) +
+        '&next=' + encodeURIComponent($('#pwNewInput').value || '');
+      r = await raw('/b/api/access/change', 'POST', body);
+    } else {
+      r = await raw('/b/api/access/login', 'POST', password);
+    }
+    if (r && r.token) {
+      try { localStorage.setItem(S.tokenKey || 'p4can-device-token-default', r.token); } catch (e) {}
+    }
+    if (r && (r.token || (r.ok && !r.error))) {
+      hidePassword();
+      toast('登入成功');
+      await refreshAll();
+    } else {
+      toast('密碼錯誤或登入失敗');
+    }
+    $('#pwInput').value = '';
+    $('#pwNewInput').value = '';
+  }
+
+  // ---- 座椅 / 腰部 ----
+  async function seatPost(params) {
+    const qs = Object.keys(params).map((k) =>
+      encodeURIComponent(k) + '=' + encodeURIComponent(params[k])).join('&');
+    return api('/api/seat/action?' + qs, 'POST');
+  }
+  function hold(el, send, stop) {
+    let timer = 0, holding = false;
+    const begin = (e) => {
+      e.preventDefault();
+      if (!S.connected || holding) return;
+      holding = true;
+      el.classList.add('holding');
+      const tick = () => { if (holding) send().catch(() => end()); };
+      tick();
+      timer = setInterval(tick, 400);
+    };
+    const end = async () => {
+      if (!holding) return;
+      holding = false;
+      el.classList.remove('holding');
+      clearInterval(timer);
+      await stop().catch(() => {});
+    };
+    el.addEventListener('pointerdown', begin);
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    el.addEventListener('pointerleave', end);
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  // ---- 虛擬按鍵 ----
+  async function runPadAction(action) {
+    if (!action || action === 'none') return;
+    if (!S.connected) { toast('尚未連線'); return; }
+    try {
+      if (action === 'refresh') await refreshAll();
+      else if (action === 'ambient') {
+        const cur = F.truthy((S.store.status || {}).amb);
+        await setCmd({ amb: cur ? 0 : 1 });
+      } else if (action === 'preheat' || action === 'preheat-on' || action === 'preheat-off') {
+        const cur = !!(S.store.preheat && S.store.preheat.enabled);
+        const want = action === 'preheat' ? !cur : action === 'preheat-on';
+        await api('/api/preheat/set?enabled=' + (want ? 1 : 0), 'POST');
+      } else if (action === 'left' || action === 'right') {
+        await api('/api/s3xy/turn-signal?direction=' + action, 'POST');
+      }
+      toast(F.BUTTON_ACTIONS[action] + ' 已送出');
+      await refreshTab(S.tab, true);
+    } catch (err) { toast('操作失敗：' + err.message); }
+  }
+
+  // ---- 事件綁定（每次 render 後）----
+  function bindDynamic() {
+    document.querySelectorAll('.ctl').forEach((el) => {
+      const control = findControl(el.dataset.section, el.dataset.id);
+      if (!control) return;
+      if (el.dataset.kind === 'slider') {
+        el.addEventListener('input', () => {
+          const out = el.parentElement.querySelector('output');
+          if (out) out.textContent = el.value;
+        });
+        el.addEventListener('change', () => sendControl(control, Number(el.value)));
+      } else if (el.dataset.kind === 'toggle') {
+        el.addEventListener('change', () => sendControl(control, el.checked));
+      } else if (el.dataset.kind === 'select') {
+        el.addEventListener('change', () =>
+          sendControl(control, control.options[Number(el.value)].value));
+      } else if (el.dataset.kind === 'number') {
+        el.addEventListener('change', () => sendControl(control, Number(el.value)));
+      }
+    });
+    document.querySelectorAll('.ctl-btn').forEach((el) => {
+      el.addEventListener('click', async () => {
+        const control = findControl(el.dataset.section, el.dataset.id);
+        if (!control) return;
+        if (control.danger && !await confirmBox(control.label, '確認執行？')) return;
+        sendControl(control, true);
+      });
+    });
+    const on = (sel, fn) => { const el = $(sel); if (el) el.addEventListener('click', fn); };
+    on('#btnScan', () => scanAndConnect(false));
+    on('#btnScanAll', () => scanAndConnect(true));
+    on('#btnDisconnect', disconnect);
+    on('#btnRefresh', async () => { await st().catch(() => {}); await refreshTab(S.tab); toast('已更新'); });
+
+    document.querySelectorAll('[data-seat-side]').forEach((b) =>
+      b.addEventListener('click', () => { S.seatSide = b.dataset.seatSide; render(); }));
+    document.querySelectorAll('.seat-hold').forEach((el) => {
+      const mask = (F.SEAT_MASK[S.seatSide] || {})[el.dataset.axis];
+      hold(el,
+        () => { S.seatHint = '正在移動… 放開即停'; return seatPost({ action: 'move',
+          side: S.seatSide === 'left' ? 'L' : 'R', mask: mask }); },
+        async () => { await seatPost({ action: 'stop' }); S.seatHint = '已停止';
+          await refreshControl(); render(); });
+    });
+    document.querySelectorAll('.seat-act').forEach((b) =>
+      b.addEventListener('click', async () => {
+        try {
+          const r = await seatPost({ action: b.dataset.act,
+            side: S.seatSide === 'left' ? 'L' : 'R', slot: b.dataset.slot });
+          S.seatHint = r && r.ok === false ? '失敗：' + (r.result || '未知') : '已送出';
+        } catch (err) { S.seatHint = '失敗：' + err.message; }
+        await refreshControl(); render();
+      }));
+    on('#seatStop', async () => {
+      try { await seatPost({ action: 'stop' }); S.seatHint = '已停止'; }
+      catch (err) { S.seatHint = '停止未確認：' + err.message; }
+      render();
+    });
+    document.querySelectorAll('.seat-config').forEach((el) =>
+      el.addEventListener('change', async () => {
+        try {
+          await api('/api/feifan/config?id=' + el.dataset.id + '&value=' + (el.checked ? 1 : 0), 'POST');
+          toast('已儲存');
+        } catch (err) { toast('設定未確認：' + err.message); }
+        await refreshControl(); render();
+      }));
+    document.querySelectorAll('[data-lumbar-side]').forEach((b) =>
+      b.addEventListener('click', () => { S.lumbarSide = b.dataset.lumbarSide; render(); }));
+    document.querySelectorAll('.lumbar-hold').forEach((el) => {
+      const mask = F.LUMBAR_MASK[S.lumbarSide][Number(el.dataset.index)];
+      hold(el,
+        () => seatPost({ action: 'move', side: S.lumbarSide, mask: mask }),
+        () => seatPost({ action: 'stop' }));
+    });
+    const massage = $('#massageSel');
+    if (massage) massage.addEventListener('change', async () => {
+      S.massageIndex = Number(massage.value);
+      if (!S.connected) return;
+      try {
+        await seatPost({ action: 'massage', side: S.lumbarSide, mode: S.massageIndex });
+        toast('按摩模式：' + F.MASSAGE_MODES[S.massageIndex]);
+      } catch (err) { toast('設定失敗：' + err.message); }
+    });
+    document.querySelectorAll('.door-check').forEach((el) =>
+      el.addEventListener('change', async () => {
+        S.doorChecks[Number(el.dataset.index)] = el.checked;
+        const mask = S.doorChecks.reduce((m, b, j) => m | (b ? (1 << j) : 0), 0);
+        try { await api('/api/door-hazard/update?doors=' + mask, 'POST'); toast('觸發車門已儲存'); }
+        catch (err) { toast('儲存失敗：' + err.message); }
+        await refreshControl(); render();
+      }));
+
+    // 虛擬按鍵：點一下 / 連點兩下 / 長按
+    document.querySelectorAll('.pad').forEach((el) => {
+      let tapAt = 0, tapTimer = 0, longTimer = 0, longFired = false;
+      el.addEventListener('pointerdown', (e) => {
+        if (e.target.tagName === 'SELECT') return;
+        longFired = false;
+        longTimer = setTimeout(() => {
+          longFired = true;
+          clearTimeout(tapTimer); tapAt = 0;
+          runPadAction(S.mappings[Number(el.dataset.pad)][2]);
+        }, 550);
+      });
+      el.addEventListener('pointerup', (e) => {
+        clearTimeout(longTimer);
+        if (e.target.tagName === 'SELECT' || longFired) return;
+        const pad = Number(el.dataset.pad), now = Date.now();
+        if (tapAt && now - tapAt < 350) {
+          clearTimeout(tapTimer); tapAt = 0;
+          runPadAction(S.mappings[pad][1]);
+          return;
+        }
+        tapAt = now;
+        tapTimer = setTimeout(() => { tapAt = 0; runPadAction(S.mappings[pad][0]); }, 360);
+      });
+      el.addEventListener('pointercancel', () => clearTimeout(longTimer));
+    });
+    document.querySelectorAll('.pad-map').forEach((el) =>
+      el.addEventListener('change', () => {
+        S.mappings[Number(el.dataset.pad)][Number(el.dataset.gesture)] = el.value;
+        try { localStorage.setItem('p4can-button-mappings', JSON.stringify(S.mappings)); } catch (e) {}
+        render();
+      }));
+
+    // Wi-Fi 表單
+    on('#wifiApply', async () => {
+      const ssid = $('#wifiSsid').value.trim(), pass = $('#wifiPass').value;
+      if (!validSsid(ssid)) { toast('熱點名稱需 1–32 字元'); return; }
+      if (!validPass(pass)) { toast('密碼需 8–63 字元'); return; }
+      try {
+        await api('/api/wifi/apply?ssid=' + encodeURIComponent(ssid) +
+          '&password=' + encodeURIComponent(pass), 'POST');
+        toast('熱點設定已儲存');
+      } catch (err) { toast('熱點設定失敗：' + err.message); }
+      await refreshDevice(); render();
+    });
+    on('#wifiJoin', async () => {
+      const ssid = $('#upSsid').value.trim(), pass = $('#upPass').value;
+      if (!validSsid(ssid)) { toast('請先填寫中繼 SSID'); return; }
+      if (!validPass(pass)) { toast('密碼需 8–63 字元'); return; }
+      try {
+        await api('/api/wifi/uplink?ssid=' + encodeURIComponent(ssid) +
+          '&password=' + encodeURIComponent(pass), 'POST');
+        toast('中繼連線已送出');
+      } catch (err) { toast('中繼設定失敗：' + err.message); }
+      await refreshDevice(); render();
+    });
+    on('#wifiUplinkOff', async () => {
+      try { await api('/api/wifi/uplink?off=1', 'POST'); toast('停止中繼已送出'); }
+      catch (err) { toast('停止中繼失敗：' + err.message); }
+      await refreshDevice(); render();
+    });
+
+    // 非凡簡單指令
+    const ffEv = $('#ffEventSel'), ffAc = $('#ffActionSel');
+    if (ffEv) ffEv.addEventListener('change', () => { S.ffEventIndex = Number(ffEv.value); });
+    if (ffAc) ffAc.addEventListener('change', () => { S.ffActionIndex = Number(ffAc.value); });
+    on('#ffSimpleSave', async () => {
+      const cfg = S.ffCfg || '0';
+      const next = ffSimpleNext(cfg, S.ffEventIndex, S.ffActionIndex);
+      try {
+        await api('/api/fflab?cfg=' + next + '&prev=' + encodeURIComponent(cfg), 'POST');
+        toast('已儲存到板子端');
+      } catch (err) { toast('儲存失敗：' + err.message); }
+      await refreshFflab(); render();
+    });
+    document.querySelectorAll('.ff-simple-del').forEach((b) =>
+      b.addEventListener('click', async () => {
+        const cfg = S.ffCfg || '0';
+        try {
+          await api('/api/fflab?cfg=' + cfg.replace(b.dataset.pair, '') +
+            '&prev=' + encodeURIComponent(cfg), 'POST');
+          toast('已刪除');
+        } catch (err) { toast('刪除失敗：' + err.message); }
+        await refreshFflab(); render();
+      }));
+    on('#ffScanPeers', async () => {
+      try {
+        const bt = S.store.bt && S.store.bt.bluetoothEnabled;
+        await api(bt ? '/api/s3xy/scan' : '/api/s3xy/bluetooth-enable', 'POST');
+      } catch (err) { toast('操作失敗：' + err.message); }
+      await refreshFflab(); render();
+    });
+    document.querySelectorAll('.ff-pair').forEach((b) =>
+      b.addEventListener('click', async () => {
+        try {
+          await api('/api/s3xy/pair?address=' + encodeURIComponent(b.dataset.address), 'POST');
+          toast('配對請求已送出');
+        } catch (err) { toast('配對失敗：' + err.message); }
+        await refreshFflab(); render();
+      }));
+    on('#ffLearn', async () => {
+      try { await api('/api/fflab?learn=' + (S.ffLearning ? 0 : 1), 'POST'); }
+      catch (err) { toast('操作失敗：' + err.message); }
+      await refreshFflab(); render();
+    });
+
+    // 非凡進階規則
+    const buildDrafts = () => {
+      S.draftT = {}; S.draftA = {};
+      for (const p of F.FF_TRIGGERS[S.trigIndex].p) S.draftT[p.k] = p.o ? p.o[0][0] : p.def;
+      for (const p of F.FF_ACTIONS[S.actIndex].p) S.draftA[p.k] = p.o ? p.o[0][0] : p.def;
+    };
+    const trigSel = $('#trigSel'), actSel = $('#actSel');
+    if (trigSel) trigSel.addEventListener('change', () => {
+      S.trigIndex = Number(trigSel.value); buildDrafts(); render();
+    });
+    if (actSel) actSel.addEventListener('change', () => {
+      S.actIndex = Number(actSel.value); buildDrafts(); render();
+    });
+    document.querySelectorAll('.rule-param').forEach((el) =>
+      el.addEventListener('change', () => {
+        const draft = el.dataset.group === 'trig' ? S.draftT : S.draftA;
+        const desc = el.dataset.group === 'trig'
+          ? F.FF_TRIGGERS[S.trigIndex] : F.FF_ACTIONS[S.actIndex];
+        const p = desc.p.find((x) => x.k === el.dataset.key);
+        if (!p) return;
+        if (p.o) draft[p.k] = isNaN(Number(el.value)) ? el.value : Number(el.value);
+        else draft[p.k] = Math.max(p.min, Math.min(p.max, Number(el.value) || p.def));
+      }));
+    on('#seqAdd', () => {
+      if (S.seq.length >= 4) { toast('一則規則最多 4 個動作'); return; }
+      const act = F.FF_ACTIONS[S.actIndex];
+      const item = { a: act.a, v1: 0, v2: 0 };
+      for (const p of act.p) item[p.k] = S.draftA[p.k];
+      S.seq.push(item);
+      render();
+    });
+    document.querySelectorAll('.seq-del').forEach((b) =>
+      b.addEventListener('click', () => {
+        S.seq = S.seq.filter((_, j) => j !== Number(b.dataset.index));
+        render();
+      }));
+    const saveRules = async (rules) => {
+      await api('/api/ffrules?rules=' + encodeURIComponent(F.serializeRules(rules)), 'POST');
+      S.rulesData = rules;
+    };
+    on('#ruleCreate', async () => {
+      if (!S.seq.length) { toast('請先加入至少一個動作'); return; }
+      if (S.rulesData.length >= 12) { toast('最多 12 則規則'); return; }
+      const trig = F.FF_TRIGGERS[S.trigIndex];
+      const r = { en: 0, trig: trig.t, p1: 0, p2: 0,
+        cool: Math.max(0, Math.min(3600, Number($('#ruleCool').value) || 0)),
+        maxh: Math.max(1, Math.min(999, Number($('#ruleMaxh').value) || 30)),
+        acts: S.seq.map((a) => ({ a: a.a, v1: a.v1, v2: a.v2 })) };
+      for (const p of trig.p) r[p.k] = S.draftT[p.k];
+      try {
+        await saveRules(S.rulesData.concat([r]));
+        S.seq = [];
+        toast('已新增，記得把開關打開');
+      } catch (err) { toast('儲存失敗：' + err.message); }
+      await refreshFflab(); render();
+    });
+    document.querySelectorAll('.rule-toggle').forEach((el) =>
+      el.addEventListener('change', async () => {
+        const i = Number(el.dataset.index);
+        const rules = S.rulesData.map((r, j) =>
+          j === i ? Object.assign({}, r, { en: r.en ? 0 : 1 }) : r);
+        try { await saveRules(rules); } catch (err) { toast('儲存失敗：' + err.message); }
+        await refreshFflab(); render();
+      }));
+    document.querySelectorAll('.rule-del').forEach((b) =>
+      b.addEventListener('click', async () => {
+        try {
+          await saveRules(S.rulesData.filter((_, j) => j !== Number(b.dataset.index)));
+        } catch (err) { toast('刪除失敗：' + err.message); }
+        await refreshFflab(); render();
+      }));
+    document.querySelectorAll('.rule-preset').forEach((b) =>
+      b.addEventListener('click', async () => {
+        const p = F.FF_PRESETS[Number(b.dataset.index)];
+        if (S.rulesData.length >= 12) { toast('最多 12 則規則'); return; }
+        try {
+          await saveRules(S.rulesData.concat([{ en: 0, trig: p.r.trig, p1: p.r.p1,
+            p2: p.r.p2, cool: 5, maxh: 30, acts: p.r.acts }]));
+          toast('已加入，記得把開關打開');
+        } catch (err) { toast('儲存失敗：' + err.message); }
+        await refreshFflab(); render();
+      }));
+    on('#rulesPause', async () => {
+      try { await api('/api/ffrules?pause=10', 'POST'); toast('已暫停 10 分鐘'); }
+      catch (err) { toast('操作失敗：' + err.message); }
+      await refreshFflab(); render();
+    });
+    on('#rulesResume', async () => {
+      try { await api('/api/ffrules?pause=0', 'POST'); toast('已還原'); }
+      catch (err) { toast('操作失敗：' + err.message); }
+      await refreshFflab(); render();
+    });
+
+    // 維護
+    on('#copyDiag', async () => {
+      const text = window.__p4BleDiag ? window.__p4BleDiag() : '';
+      try { await navigator.clipboard.writeText(text); toast('已複製診斷紀錄'); }
+      catch (e) {
+        const pre = $('#diagPre');
+        const range = document.createRange();
+        range.selectNodeContents(pre);
+        const sel = window.getSelection();
+        sel.removeAllRanges(); sel.addRange(range);
+        toast('請長按全選複製');
+      }
+    });
+    on('#clearDiag', () => {
+      if (window.__p4BleLink) window.__p4BleLink.log.length = 0;
+      render();
+    });
+    on('#loadRaw', async () => {
+      const [fast, lite] = await Promise.all([
+        apiQuiet('/api/snapshot?groups=home-fast'),
+        apiQuiet('/api/snapshot?groups=settings-lite'),
+      ]);
+      S.rawText = JSON.stringify({ homeFast: fast, settingsLite: lite }, null, 2).slice(0, 6000);
+      render();
+    });
+    on('#loadBootCsv', async () => {
+      try {
+        const r = await api('/api/system/boot-capture.csv');
+        const text = String((r && (r.csv || r.text)) || '');
+        S.rawText = text.slice(0, 6000);
+        try { await navigator.clipboard.writeText(text); toast('啟動取樣 CSV 已複製'); }
+        catch (e) { toast('CSV 已顯示在下方'); }
+      } catch (err) { toast('讀取失敗：' + err.message); }
+      render();
+    });
+  }
+
+  // ---- 初始化 ----
+  function init() {
+    const app = $('#app');
+    app.innerHTML = TABS.map((t) => '<section class="tabpage" id="page-' + t.id + '"></section>').join('');
+    $('nav.tabbar .inner').innerHTML = TABS.map((t) =>
+      '<button data-tab="' + t.id + '">' + icon(t.icon) + t.label + '</button>').join('');
+    document.querySelectorAll('nav.tabbar button').forEach((b) =>
+      b.addEventListener('click', () => {
+        S.tab = b.dataset.tab;
+        render();
+        if (S.connected) refreshTab(S.tab, true);
+        window.scrollTo({ top: 0 });
+      }));
+    $('#pwSubmit').addEventListener('click', submitPassword);
+    $('#pwCancel').addEventListener('click', hidePassword);
+    $('#pwInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') submitPassword(); });
+    // 規則草稿預設值
+    for (const p of F.FF_TRIGGERS[0].p) S.draftT[p.k] = p.o ? p.o[0][0] : p.def;
+    for (const p of F.FF_ACTIONS[0].p) S.draftA[p.k] = p.o ? p.o[0][0] : p.def;
+    if (!navigator.bluetooth) {
+      S.message = '找不到 Web Bluetooth：iPhone 請在 Safari 啟用 beacio 擴充功能並允許此網站，' +
+        '或改用 BLE Link / Bluefy / Android / 桌面版 Chrome。';
+    }
+    render();
+    setInterval(async () => {
+      if (!S.connected || S.busy) return;
+      const r = await raw('/api/state').catch(() => null);
+      if (r && r.state) {
+        if (!r.state.connected) {
+          S.connected = false;
+          S.message = '連線已中斷。確認車子已喚醒、板子有電，且原廠 App 已關閉。';
+          render();
+          return;
+        }
+        S.store.status = r.state.status;
+      }
+      refreshTab(S.tab, true);
+    }, 8000);
+    if ('serviceWorker' in navigator && location.protocol === 'https:') {
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
+
+</script>
+</body>
+</html>
