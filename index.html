@@ -249,7 +249,7 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
     connected: false, connecting: false, apiReady: false,
     name: '', address: '', mtu: 0, maxPacket: 180, chunk: 0,
     status: {}, error: '', log: [],
-    seq: 0, rx: new Uint8Array(0), pending: null, queue: Promise.resolve(),
+    seq: 0, rx: new Uint8Array(0), pending: null, queue: Promise.resolve(), epoch: 0,
     lastStAt: 0, stage: '',
     // 實機證實韌體回應行可能不帶 \n（或 \n 延遲到下一個通知），
     // 組裝器不能只靠換行切行：部分行 idle 一段時間就 flush 解析。
@@ -370,19 +370,115 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
     clearTimeout(link.rxTimer);
     link.rxTimer = null;
     if (!link.rx.length) return;
-    // api 隧道 JSON 本體依 j 框架長度組裝，不做 idle flush。
-    if (link.pending && link.pending.jsonRemaining > 0) return;
     link.rxTimer = setTimeout(flushRxIdle, link.rxIdleMs);
+  }
+
+  // ---- api 隧道 j 框架解析 -------------------------------------------
+  // 實機（v3.29.3-ap12）回應三段都沒有 \n：
+  //   "j <seq> <status> <len>" + body 原始位元組 + "j <seq> end"
+  // 通知任意切分/黏連，所以依 len 收 body、以 end 標記驗證，
+  // 不能靠換行切行。len 數字可能被通知切一半、或與 body 首字黏連
+  // （body 以數字開頭時貪婪匹配會多吃），故以「body 後恰好接
+  // j <seq> end」驗證候選 len，idle 時逐一嘗試較短候選。
+  function bytesAt(buf, off, str) {
+    if (off < 0 || off + str.length > buf.length) return false;
+    for (let i = 0; i < str.length; i++) if (buf[off + i] !== str.charCodeAt(i)) return false;
+    return true;
+  }
+  function finishApi(p, status, bodyBytes) {
+    const text = dec.decode(bodyBytes);
+    let result;
+    try { result = JSON.parse(text); }
+    catch { result = { text }; }
+    if (!result || typeof result !== 'object') result = { value: result, text };
+    result.status = status;
+    if (status >= 400) {
+      result.ok = false;
+      if (!result.error) result.error = 'HTTP ' + status + (text ? ': ' + text.slice(0, 120) : '');
+    } else if (!('ok' in result)) {
+      result.ok = true;
+    }
+    logLine('[api] j ' + p.seq + ' ' + status + ' ' + bodyBytes.length + ' bytes');
+    settle(p, result);
+  }
+  // 回傳 'settled' | 'wait'（資料未齊）| 'notframe'
+  function tryParseApiFrame(allowAltLen) {
+    const p = link.pending;
+    if (!p || p.kind !== 'api') return 'notframe';
+    // 跳過前導換行（舊韌體/延遲換行）
+    let lead = 0;
+    while (lead < link.rx.length && (link.rx[lead] === 10 || link.rx[lead] === 13)) lead++;
+    if (lead) link.rx = link.rx.slice(lead);
+    if (!link.rx.length) return 'wait';
+    const head = dec.decode(link.rx.slice(0, Math.min(link.rx.length, 40)));
+    const m = head.match(/^j (\d{1,2}) (\d{3}) (\d{1,7})/);
+    if (!m) {
+      // 可能是被切一半的標頭（"j"、"j 21 40"），等後續通知
+      if (/^j( \d{0,2}( \d{0,3}( \d{0,7})?)?)?$/.test(head.trim()) &&
+          link.rx.length <= 20) return 'wait';
+      return 'notframe';
+    }
+    if (String(p.seq) !== m[1]) return 'notframe'; // 過期/他人框架，交給行處理
+    const status = parseInt(m[2], 10);
+    const lenDigits = m[3];
+    const lenStart = m[0].length - lenDigits.length;
+    const endMark = 'j ' + p.seq + ' end';
+    const candidates = [];
+    for (let k = lenDigits.length; k >= 1; k--) candidates.push(k);
+    let needMore = false;
+    for (const k of candidates) {
+      if (k < lenDigits.length && !allowAltLen) break;
+      const len = parseInt(lenDigits.slice(0, k), 10);
+      const headerEnd = lenStart + k;
+      // 標頭後可能有一個 \n（舊格式），也可能直接接 body
+      for (const skipNl of [0, 1]) {
+        if (skipNl && link.rx[headerEnd] !== 10) continue;
+        const bodyStart = headerEnd + skipNl;
+        const bodyEnd = bodyStart + len;
+        if (link.rx.length < bodyEnd) { needMore = true; continue; }
+        // body 後接 end 標記（前後各可有一個 \n）
+        for (const preNl of [0, 1]) {
+          const markAt = bodyEnd + preNl;
+          if (preNl && link.rx[bodyEnd] !== 10) continue;
+          if (bytesAt(link.rx, markAt, endMark)) {
+            let consumed = markAt + endMark.length;
+            if (link.rx[consumed] === 10) consumed++;
+            const body = link.rx.slice(bodyStart, bodyEnd);
+            link.rx = link.rx.slice(consumed);
+            finishApi(p, status, body);
+            return 'settled';
+          }
+          if (link.rx.length < markAt + endMark.length &&
+              endMark.startsWith(dec.decode(link.rx.slice(markAt)))) needMore = true;
+        }
+        // idle 且 body 已收滿但 end 未到：直接完成，不等逾時
+        if (allowAltLen && k === lenDigits.length &&
+            link.rx.length === bodyEnd) {
+          const body = link.rx.slice(bodyStart, bodyEnd);
+          link.rx = new Uint8Array(0);
+          finishApi(p, status, body);
+          return 'settled';
+        }
+      }
+    }
+    return needMore || link.rx.length <= 40 ? 'wait' : 'notframe';
   }
 
   function flushRxIdle() {
     link.rxTimer = null;
     if (!link.rx.length) return;
-    if (link.pending && link.pending.jsonRemaining > 0) return;
+    const p = link.pending;
+    if (p && p.kind === 'api') {
+      const r = tryParseApiFrame(true);
+      if (r === 'settled') { scheduleRxIdle(); return; }
+      if (r === 'wait') {
+        // 框架未收齊（body 還在路上）：等下一個通知，不當文字行 flush
+        if (/^j \d/.test(dec.decode(link.rx.slice(0, 8)))) return;
+      }
+      // 非框架回應（如 err auth-required 無換行）：落到下方行處理
+    }
     const text = dec.decode(link.rx).replace(/\r$/, '');
     if (!looksCompleteLine(text) && link.rxIdleTries < 5) {
-      // 可能只是通知切一半：再等幾輪，仍不完整才當一行送出，
-      // 避免未知格式回應永遠卡在緩衝區。
       link.rxIdleTries++;
       link.rxTimer = setTimeout(flushRxIdle, link.rxIdleMs);
       return;
@@ -402,8 +498,6 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
   }
 
   function feed(bytes) {
-    // api 隧道回應可能含 token（且會被通知切碎、關鍵字遮蔽擋不住），
-    // 整段只記長度；其餘通知一律記原始 hex + 文字。
     if (link.pending && link.pending.kind === 'api') {
       logLine('< notify raw [api 隧道內容已遮蔽] (' + bytes.length + ' bytes)');
     } else {
@@ -414,17 +508,23 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
     merged.set(link.rx); merged.set(bytes, link.rx.length);
     link.rx = merged;
     for (;;) {
+      if (!link.rx.length) break;
       const p = link.pending;
-      if (p && p.jsonRemaining != null) {
-        if (p.jsonRemaining > 0) {
-          const take = Math.min(p.jsonRemaining, link.rx.length);
-          if (take === 0) break;
-          p.jsonChunks.push(link.rx.slice(0, take));
-          link.rx = link.rx.slice(take);
-          p.jsonRemaining -= take;
-          continue;
+      if (p && p.kind === 'api') {
+        const r = tryParseApiFrame(false);
+        if (r === 'settled') continue;
+        if (r === 'wait') break;
+        // 框架前黏了其他行（如 st/err）：切出前段先處理
+        const mark = 'j ' + p.seq + ' ';
+        const idx = dec.decode(link.rx.slice(0, Math.min(link.rx.length, 256))).indexOf(mark);
+        if (idx > 0) {
+          const prefix = dec.decode(link.rx.slice(0, idx));
+          if (prefix.includes('\n') || looksCompleteLine(prefix)) {
+            link.rx = link.rx.slice(idx);
+            handleLine(prefix);
+            continue;
+          }
         }
-        // fall through to read the trailing "j <seq> end" line
       }
       const nl = link.rx.indexOf(10);
       if (nl < 0) break;
@@ -482,27 +582,9 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
     logLine('< ' + line.slice(0, 160));
     const p = link.pending;
     if (line.startsWith('j ')) {
-      const parts = line.split(/\s+/);
-      // j <seq> <status> <len>  |  j <seq> end
-      if (p && p.kind === 'api' && String(p.seq) === parts[1]) {
-        if (parts[2] === 'end') {
-          const total = p.jsonChunks.reduce((n, c) => n + c.length, 0);
-          const buf = new Uint8Array(total);
-          let off = 0;
-          for (const c of p.jsonChunks) { buf.set(c, off); off += c.length; }
-          const text = dec.decode(buf);
-          let result;
-          try { result = JSON.parse(text); }
-          catch { result = { ok: true, status: p.httpStatus, text }; }
-          if (result && typeof result === 'object' && !('ok' in result)) result.ok = p.httpStatus < 400;
-          settle(p, result);
-        } else {
-          p.httpStatus = parseInt(parts[2], 10) || 200;
-          p.jsonRemaining = parseInt(parts[3], 10) || 0;
-          p.jsonChunks = [];
-          if (p.jsonRemaining === 0) { /* end line comes next */ }
-        }
-      }
+      // 正常路徑由 tryParseApiFrame 依長度解析；這裡只處理殘留的
+      // end 行等邊角，不再靠換行組裝 body。
+      logLine('< (j 框架殘留行已忽略) ' + line.slice(0, 60));
       return;
     }
     if (line.startsWith('ok who')) {
@@ -546,6 +628,7 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
   // ---- TX ------------------------------------------------------------
   async function writePacket(bytes, mode) {
     const c = link.cmd;
+    if (!c || !link.connected) throw new Error('已中斷連線');
     const label = dec.decode(bytes.slice(0, 120)).replace(/\n/g, '\\n');
     // mode: 'without' 探針用 writeValueWithoutResponse；其餘優先
     // writeValueWithResponse（beacio/舊 polyfill 可能只有 writeValue，
@@ -573,7 +656,12 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
   }
 
   function enqueue(fn) {
-    const run = link.queue.then(fn, fn);
+    // 斷線時 epoch 遞增：佇列中殘留請求直接以「已中斷連線」完成，
+    // 不逐個嘗試寫入（避免 TypeError 狂噴與無謂等待）。
+    const epoch = link.epoch;
+    const guarded = () => (epoch !== link.epoch || !link.connected || !link.cmd)
+      ? { ok: false, error: '已中斷連線' } : fn();
+    const run = link.queue.then(guarded, guarded);
     link.queue = run.then(() => {}, () => {});
     return run;
   }
@@ -610,10 +698,13 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
     if (method !== 'GET' && method !== 'POST') return { ok: false, error: 'method' };
     const bodyBytes = enc.encode(body || '');
     if (bodyBytes.length > 8192) return { ok: false, error: 'body-big' };
+    // 實機證實隧道內路徑不帶 /b（帶 /b 韌體回 404 Not found: /b/...）：
+    // /b 只是 JS→native 的內部分流標記，進隧道前剝掉，保留 query。
+    const tunnelPath = path.replace(/^\/b(?=\/)/, '');
     return enqueue(async () => {
       link.seq = (link.seq % 99) + 1;
       const seq = link.seq;
-      const head = `api ${seq} ${method} ${path}` +
+      const head = `api ${seq} ${method} ${tunnelPath}` +
         (bodyBytes.length ? ` ${bodyBytes.length}` : '') + '\n';
       const p = waitReply('api', seq, 32000);
       try {
@@ -820,6 +911,7 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
       device.__p4DiscListener = true;
       device.addEventListener('gattserverdisconnected', () => {
         const was = link.connected || link.connecting;
+        link.epoch++;
         link.connected = false; link.apiReady = false; link.connecting = false;
         link.server = null; link.cmd = null; link.resp = null; link.ota = null;
         clearRx();
@@ -832,6 +924,7 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
   }
 
   function cleanupLink(reason) {
+    link.epoch++;
     // 失敗時主動斷開半開連線，避免板子被佔住、下次 connect 繼續失敗。
     try {
       if (link.device && link.device.gatt && link.device.gatt.connected) {
@@ -954,7 +1047,8 @@ pre.raw{margin:0;padding:14px 16px;font:12px/1.55 ui-monospace,SFMono-Regular,Me
       if (path === '/api/connect') return await connect();
       if (path === '/api/disconnect') {
         try { link.device?.gatt?.disconnect(); } catch {}
-        link.connected = false; link.apiReady = false;
+        link.epoch++;
+        link.connected = false; link.apiReady = false; link.cmd = null; link.resp = null;
         clearRx();
         return { ok: true };
       }

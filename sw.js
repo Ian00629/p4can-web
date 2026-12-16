@@ -1,6 +1,6 @@
 // P4-CAN 自製介面離線快取：只快取 index.html。
 // HA /local/ 不會回資料夾首頁，所以絕不抓 './' 或資料夾網址。
-const CACHE = 'p4can-clean-v7';
+const CACHE = 'p4can-clean-v8';
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['index.html'])));
   self.skipWaiting();
